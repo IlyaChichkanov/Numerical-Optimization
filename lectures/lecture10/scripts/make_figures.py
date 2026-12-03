@@ -196,7 +196,7 @@ ax.plot(TAXI_T, TAXI_Y, "o", color=BLUE, ms=8, zorder=5, label="четыре т�
 ax.plot(0, x_free[1], "o", color=ORANGE, ms=7, zorder=5)
 ax.text(0.12, x_free[1] - 0.05, "$b=-0.60<0$", color=ORANGE, fontsize=11, va="center")
 ax.set(xlim=(-0.1, 4.4), ylim=(-0.9, 4.6), xlabel="$t$", ylabel="$y$",
-       title="Прямая $y=at+b$ по четырём точкам")
+       title="Приближение прямой $y=at+b$")
 ax.legend(loc="upper left")
 save("00_taxi.png")
 
