@@ -6,10 +6,11 @@
 определены здесь тем же кодом, что в build_demo10.py / l10helpers.py; числа конспекта проверяются ассертами.
 
 Картинки в порядке появления в конспекте:
-  00_taxi              §0: четыре точки и прямая без ограничений — сдвиг b = -0.60 < 0
+  00_line_fit          §0: четыре точки и прямая без ограничений — сдвиг b = -0.60 < 0
   01_wall_sign         §1: знак множителя у стенки — min (x - 2)^2 при x >= 3 (mu = 2) и при x >= 1 (у стенки mu = -2)
-  02_taxi_guesses      §2.1: плоскость (a, b), линии уровня f и четыре догадки; «обрезка» — не ответ
-  03_complementarity   §3: одна стенка, x >= 3 и x >= 1 — уголок mu*h = 0, лишнее решение уравнений, гиперболы mu*h = tau
+  02_clip              §2.1: «обрезка» — прямая 1.18 t выше всех точек, прямая 0.98 t; отклонения и f
+  03_four_guesses      §2.2: плоскость (a, b), линии уровня f и четыре догадки; «обрезка» — не ответ
+  04_complementarity   §3: одна стенка, x >= 3 и x >= 1 — уголок mu*h = 0, лишнее решение уравнений, гиперболы mu*h = tau
 """
 
 from pathlib import Path
@@ -127,6 +128,11 @@ assert np.allclose(x_taxi, [0.98, 0]) and np.allclose(mu_taxi, [0, 0.4])        
 x_clip = np.array([x_free[0], 0.0])
 assert np.allclose(taxi_grad(x_clip), [6, 2.4])                                            # «обрезка»: стационарность нарушена
 assert abs(taxi_f(x_clip) - 0.724) < 5e-4 and abs(taxi_f(x_taxi) - 0.124) < 5e-4 and abs(taxi_f(x_free) - 0.004) < 5e-4
+dev_clip, dev_ans = x_clip[0] * TAXI_T - TAXI_Y, x_taxi[0] * TAXI_T - TAXI_Y          # отклонения a t_i - y_i при b = 0
+assert np.allclose(dev_clip, [0.58, 0.66, 0.54, 0.62]) and np.allclose(dev_ans, [0.38, 0.26, -0.06, -0.18])
+assert np.isclose(TAXI_T @ dev_clip, 6) and np.isclose(TAXI_T @ dev_ans, 0)               # df/da при b = 0: 30a - 29.4
+assert np.isclose(30 * 1.18 - 29.4, 6) and np.isclose(29.4 / 30, 0.98)
+assert np.allclose(guess[(0,)][0], [0, 9.4 / 4]) and np.isclose(10 * 2.35 - 29.4, -5.9)   # строка «только a >= 0»
 print(f"   пример: без ограничений {x_free.round(2)}, ответ {x_taxi.round(2)}, mu = {mu_taxi.round(2)}; "
       f"f: обрезка {taxi_f(x_clip):.3f}, ответ {taxi_f(x_taxi):.3f}")
 
@@ -187,7 +193,7 @@ print("   семинар: С1 mu = 0 и 2; С2 x* = (0, 2), mu = (1, 0); С3 в 
 
 print("картинки:")
 
-# ---------------------------------------------------------------- 00_taxi
+# ---------------------------------------------------------------- 00_line_fit
 fig, ax = plt.subplots(figsize=(6.4, 4.2))
 tt = np.linspace(0, 4.4, 50)
 ax.axhline(0, color=INK, lw=0.8)
@@ -198,7 +204,7 @@ ax.text(0.12, x_free[1] - 0.05, "$b=-0.60<0$", color=ORANGE, fontsize=11, va="ce
 ax.set(xlim=(-0.1, 4.4), ylim=(-0.9, 4.6), xlabel="$t$", ylabel="$y$",
        title="Приближение прямой $y=at+b$")
 ax.legend(loc="upper left")
-save("00_taxi.png")
+save("00_line_fit.png")
 
 # ---------------------------------------------------------------- 01_wall_sign
 # одна стенка: f(x) = (x - 2)^2, ограничение h(x) = x - c >= 0; у стенки x = c условие f'(c) = mu * h'(c), h' = 1
@@ -228,7 +234,20 @@ axes[1].plot(2, 0, "*", color=INK, ms=13, zorder=7)
 axes[1].text(2.1, 0.25, "минимум $x^\\ast=2$, $\\mu=0$", fontsize=11)
 save("01_wall_sign.png", min_width=800)
 
-# ---------------------------------------------------------------- 02_taxi_guesses
+# ---------------------------------------------------------------- 02_clip
+fig, ax = plt.subplots(figsize=(6.6, 4.3))
+tt = np.linspace(0, 4.4, 50)
+for k, (t_, y_) in enumerate(zip(TAXI_T, TAXI_Y)):
+    ax.plot([t_, t_], [y_, x_clip[0] * t_], color=ORANGE, lw=1.4, ls=":", zorder=3)      # отклонения «обрезки»
+    ax.text(t_ + 0.07, y_ - 0.12, f"{dev_clip[k]:.2f}", color=ORANGE, fontsize=10, va="top")          # под точкой
+ax.plot(tt, x_clip[0] * tt, color=ORANGE, lw=2, label="«обрезка» $y=1.18t$: $f=0.724$")
+ax.plot(tt, x_taxi[0] * tt, color=INK, lw=2, label="$y=0.98t$: $f=0.124$")
+ax.plot(TAXI_T, TAXI_Y, "o", color=BLUE, ms=8, zorder=5, label="четыре точки")
+ax.set(xlim=(0, 4.4), ylim=(0, 5.3), xlabel="$t$", ylabel="$y$", title="При $b=0$: какой наклон $a$?")
+ax.legend(loc="upper left")
+save("02_clip.png")
+
+# ---------------------------------------------------------------- 03_four_guesses
 fig, ax = plt.subplots(figsize=(7.6, 5.0))
 aa, bb = np.meshgrid(np.linspace(-0.3, 1.6, 300), np.linspace(-1.0, 2.6, 300))
 ff = 0.5 * sum((aa * t_ + bb - y_) ** 2 for t_, y_ in zip(TAXI_T, TAXI_Y))
@@ -247,9 +266,9 @@ for pt, m, col, label, (dx, dy) in marks:
 ax.text(1.0, 2.25, "допустимо: $a\\geq 0$, $b\\geq 0$", color=AQUA, fontsize=11)
 ax.set(xlim=(-0.3, 1.6), ylim=(-1.0, 2.6), xlabel="наклон $a$", ylabel="сдвиг $b$",
        title="Четыре догадки")
-save("02_taxi_guesses.png", min_width=600)
+save("03_four_guesses.png", min_width=600)
 
-# ---------------------------------------------------------------- 03_complementarity
+# ---------------------------------------------------------------- 04_complementarity
 fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.6), sharey=True)
 xx = np.linspace(0.3, 4.6, 300)
 cases = ((axes[0], 3, "$x\\geq 3$: ограничение работает", (3, 2), (2, 0), "лишнее: $x<3$", (1.9, 0.3, "right")),
@@ -272,6 +291,6 @@ axes[0].text(2.85, 2.25, "ответ", fontsize=11, ha="right")
 axes[1].text(2.0, -0.45, "ответ", fontsize=11, ha="center")
 axes[0].set_ylabel("$\\mu$")
 axes[0].legend(loc="lower right", fontsize=9)
-save("03_complementarity.png", min_width=800)
+save("04_complementarity.png", min_width=800)
 
 print("готово")
