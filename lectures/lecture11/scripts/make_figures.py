@@ -13,6 +13,7 @@
   04_lp_path          §3: LP min -2 x1 - 4 x2: обход вершин (0, 0) -> (0, 3)
   05_central_path     §4: центральный путь mu_i h_i = tau при z = (2, 4)
   06_two_paths        §5: два метода на одном треугольнике
+  07_svm              семинар С3: SVM — прямая, полоса и опорные векторы
 """
 
 from pathlib import Path
@@ -274,11 +275,54 @@ c2 = lp_vertex_walk(np.array([-1.0, -3.0]), TRI_A, TRI_B, [3, 0], [1, 2])
 assert close(c2[0]["mu"], [-2, 1]) and c2[0]["k"] == 1 and close(c2[0]["d"], [-1, 1]) and np.isclose(c2[0]["t"], 3)
 assert close(c2[1]["x"], [0, 3]) and close(c2[1]["mu"], [2, 3]) and len(c2) == 2
 assert np.isclose(np.array([-1, -3]) @ [3, 0], -3) and np.isclose(np.array([-1, -3]) @ [0, 3], -9)
-# семинар С3: двойственная к С2 — max b^T y при A^T y = c, y >= 0
-y_c3 = np.array([2.0, 0.0, 3.0])
-assert close(TRI_A.T @ y_c3, [-1, -3]) and np.isclose(TRI_B @ y_c3, -9)
-y_try = np.array([3.0, 1.0, 4.0])                               # допустимые y, не лучшие
-assert close(TRI_A.T @ y_try, [-1, -3]) and np.isclose(TRI_B @ y_try, -12)
+# семинар С3: SVM — min 1/2 |w|^2 при h_i = y_i (w^T s_i + w0) - 1 >= 0; неизвестные (w, w0)
+SVM_S = np.array([[2.0, 2.0], [0.0, 0.0], [1.0, 4.0], [1.0, -2.0]])   # точки s_1..s_4
+SVM_Y = np.array([1.0, -1.0, 1.0, -1.0])                               # метки y_i
+
+
+def svm_kkt(active):
+    """Активные ограничения как равенства: w = sum mu_i y_i s_i, sum mu_i y_i = 0, h_i = 0 (i в active).
+    Неизвестные (w1, w2, w0, mu_active) — линейная система."""
+    k = len(active)
+    M = np.zeros((3 + k, 3 + k))
+    r = np.zeros(3 + k)
+    M[:2, :2] = np.eye(2)
+    for j, i in enumerate(active):
+        M[:2, 3 + j] = -SVM_Y[i] * SVM_S[i]                          # w - sum mu_i y_i s_i = 0
+        M[2, 3 + j] = SVM_Y[i]                                        # sum mu_i y_i = 0
+        M[3 + j, :2] = SVM_Y[i] * SVM_S[i]                            # y_i (w^T s_i + w0) = 1
+        M[3 + j, 2] = SVM_Y[i]
+        r[3 + j] = 1.0
+    sol = np.linalg.lstsq(M, r, rcond=None)[0]
+    if not np.allclose(M @ sol, r):
+        return None
+    mu = np.zeros(4)
+    mu[list(active)] = sol[3:]
+    return sol[:2], sol[2], mu
+
+
+def svm_h(w, w0):
+    return SVM_Y * (SVM_S @ w + w0) - 1
+
+
+svm_ok = []                                                           # варианты, где все условия ККТ выполнены
+for mask in range(16):
+    act = [i for i in range(4) if mask >> i & 1]
+    res = svm_kkt(act) if act else None
+    if res is not None and np.all(res[2] >= -1e-12) and np.all(svm_h(res[0], res[1]) >= -1e-12):
+        svm_ok.append((act, res))
+assert [a for a, _ in svm_ok] == [[0, 1]]                             # ответ один: активны точки 1 и 2
+W_SVM, W0_SVM, MU_SVM = svm_ok[0][1]
+assert close(W_SVM, [0.5, 0.5]) and np.isclose(W0_SVM, -1) and close(MU_SVM, [0.25, 0.25, 0, 0])
+assert close(svm_h(W_SVM, W0_SVM), [0, 0, 0.5, 0.5])
+assert np.isclose(2 / np.linalg.norm(W_SVM), np.linalg.norm(SVM_S[0] - SVM_S[1]))   # ширина полосы 2 sqrt 2
+f_svm = 0.5 * W_SVM @ W_SVM
+dual_svm = MU_SVM.sum() - 0.5 * np.linalg.norm((MU_SVM * SVM_Y) @ SVM_S) ** 2   # значение двойственной
+assert np.isclose(f_svm, 0.25) and np.isclose(dual_svm, 0.25)
+# упражнение 11.5: двойственная к LP С2 — max b^T mu при A^T mu = c, mu >= 0
+mu_dual = np.array([2.0, 0.0, 3.0])
+assert close(TRI_A.T @ mu_dual, [-1, -3]) and np.isclose(TRI_B @ mu_dual, -9)
+assert close(mu_dual[[0, 2]], c2[1]["mu"])                             # это множители вершины (0, 3) из С2
 
 # упражнение 11.0: вершина (0, 3) при z = (-1, 5)
 mu_ex0 = np.linalg.solve(A13, X03 - [-1, 5])
@@ -478,4 +522,27 @@ ax.set_title("Два метода, один ответ")
 notes(ax, [("активное множество: по границе, 4 итерации", VIOLET),
            (f"внутренняя точка: внутри, {len(ip_steps)} шагов Ньютона", BLUE)])
 save("06_two_paths.png")
+
+# 07 — семинар С3: SVM
+fig, ax = plt.subplots(figsize=(7.6, 8.0))
+xs = np.array([-1.5, 4.5])
+ax.fill_between(xs, -xs, 4 - xs, color=GRAY, alpha=0.12, zorder=1)          # полоса 0 <= x1 + x2 <= 4
+ax.plot(xs, 2 - xs, color=INK, lw=2, zorder=3)                               # w^T x + w0 = 0: x1 + x2 = 2
+for lev in (0, 4):
+    ax.plot(xs, lev - xs, color=GRAY, lw=1.2, ls="--", zorder=2)
+for i, (s_i, y_i) in enumerate(zip(SVM_S, SVM_Y)):
+    col = BLUE if y_i > 0 else ORANGE
+    ax.plot(*s_i, "o" if y_i > 0 else "s", color=col, ms=10, zorder=6)
+    if MU_SVM[i] > 0:
+        ax.plot(*s_i, "o", ms=20, mfc="none", mec=RED, mew=2, zorder=7)
+    dx = 0.22 if i != 1 else -0.25
+    ax.text(s_i[0] + dx, s_i[1] + 0.15, f"$s_{i + 1}$", fontsize=12, color=col, ha="left" if dx > 0 else "right")
+arrow(ax, (1, 1), (1.5, 1.5), RED, lw=2, ms=13)
+ax.text(1.55, 1.25, "$w$", color=RED, fontsize=12)
+ax.text(3.45, -1.25, "$x_1+x_2=2$", fontsize=11, ha="center", va="center", rotation=-45, rotation_mode="anchor")
+ax.set(xlim=(-1.5, 4.5), ylim=(-2.6, 4.6), aspect="equal", xlabel="$x_1$", ylabel="$x_2$")
+ax.set_title("SVM: самая широкая полоса")
+notes(ax, [("красные кружки — опорные векторы: $\\mu_1=\\mu_2=0.25$", RED),
+           ("точки 3 и 4: $\\mu_i=0$, запас $h_i=0.5$", INK)], step=0.05)
+save("07_svm.png")
 print("готово")
