@@ -27,7 +27,7 @@
 | 8 | 04.11 | Ограничения-равенства: множители Лагранжа, LICQ, условия второго порядка | [конспект](lectures/lecture08/lecture08.md) · [конспект-ноутбук с демо](lectures/lecture08/lecture08.ipynb) · [демо-ноутбук](lectures/lecture08/demo08.ipynb) · [семинар](lectures/lecture08/seminar08.ipynb) · [разбор упражнений](lectures/lecture08/exercises08.ipynb) · [ДЗ 5](homeworks/hw05.md) (выдача 21.11, до 05.12) |
 | 9 | 19.11 | Алгоритмы для равенств: Ньютон–Лагранж и обобщённый Гаусс–Ньютон | [конспект](lectures/lecture09/lecture09.md) · [конспект-ноутбук с демо](lectures/lecture09/lecture09.ipynb) · [демо-ноутбук](lectures/lecture09/demo09.ipynb) · [семинар](lectures/lecture09/seminar09.ipynb) · [разбор упражнений](lectures/lecture09/exercises09.ipynb) |
 | 10 | 03.12 | Неравенства: условия ККТ, активное множество | [конспект](lectures/lecture10/lecture10.md) · [конспект-ноутбук с демо](lectures/lecture10/lecture10.ipynb) · [демо-ноутбук](lectures/lecture10/demo10.ipynb) · [разбор упражнений](lectures/lecture10/exercises10.ipynb) |
-| 11 | 10.12 | Неравенства в QP и LP: метод активного множества и метод внутренней точки | [конспект](lectures/lecture11/lecture11.md) |
+| 11 | 10.12 | Неравенства в QP и LP: метод активного множества и метод внутренней точки | [конспект](lectures/lecture11/lecture11.md) · [конспект-ноутбук с демо](lectures/lecture11/lecture11.ipynb) · [демо-ноутбук](lectures/lecture11/demo11.ipynb) · [разбор упражнений](lectures/lecture11/exercises11.ipynb) |
 | 12–16 | — | см. [календарь в программе курса](syllabus.md#3-календарь) | появляются еженедельно |
 
 [Программа курса](syllabus.md): цели, календарь, домашние задания, проект, оценивание, литература.
