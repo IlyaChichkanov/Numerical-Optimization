@@ -319,7 +319,7 @@ assert np.isclose(2 / np.linalg.norm(W_SVM), np.linalg.norm(SVM_S[0] - SVM_S[1])
 f_svm = 0.5 * W_SVM @ W_SVM
 dual_svm = MU_SVM.sum() - 0.5 * np.linalg.norm((MU_SVM * SVM_Y) @ SVM_S) ** 2   # значение двойственной
 assert np.isclose(f_svm, 0.25) and np.isclose(dual_svm, 0.25)
-# упражнение 11.5: двойственная к LP С2 — max b^T mu при A^T mu = c, mu >= 0
+# упражнение 11.4: двойственная к LP С2 — max b^T mu при A^T mu = c, mu >= 0
 mu_dual = np.array([2.0, 0.0, 3.0])
 assert close(TRI_A.T @ mu_dual, [-1, -3]) and np.isclose(TRI_B @ mu_dual, -9)
 assert close(mu_dual[[0, 2]], c2[1]["mu"])                             # это множители вершины (0, 3) из С2
@@ -335,7 +335,7 @@ assert close(ex1[-1]["mu"], [1.5])
 # упражнение 11.2: тот же ответ из разных стартов при z = (2, 4)
 for x0, W0 in (([0, 0], [0, 1]), ([3, 0], [1, 2]), ([1, 1], [])):
     assert close(triangle_qp(Z, x0, W0)[-1]["x"], [0.5, 2.5])
-# упражнение 11.3: min 1/2 (x - c)^2 при x >= 0: x - c = mu, mu x = tau  =>  x(tau) = (c + sqrt(c^2 + 4 tau)) / 2
+# семинар С3: min 1/2 (x - c)^2 при x >= 0: x - c = mu, mu x = tau  =>  x(tau) = (c + sqrt(c^2 + 4 tau)) / 2
 for c, (x_lim, mu_lim) in ((-1.0, (0.0, 1.0)), (1.0, (1.0, 0.0))):
     for tau in (1.0, 0.1, 1e-8):
         x_t = (c + np.sqrt(c * c + 4 * tau)) / 2
