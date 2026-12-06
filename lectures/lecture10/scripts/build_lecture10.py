@@ -7,9 +7,9 @@
 Ячейки демонстраций берутся из build_demo10.py (тот же код, что в demo10.ipynb) и собраны в конце,
 в разделе «## Демо», после вопросов для самопроверки:
 
-    (a) условия ККТ в примере: четыре догадки и «обрезка»   -> к разделу 2
-    (b) одна стенка: Ньютон и сглаживание mu*h = tau          -> к §3.1–3.2
-    (c) два ограничения: какие работают                      -> к §3.3
+    (a) условия ККТ в примере: четыре варианта активного множества -> к разделу 2
+    (b) одна граница: Ньютон и лишнее решение                       -> к разделу 3
+    (c) два ограничения: решение выбирает старт                     -> к разделу 3
 
 Часть (e) остаётся только в demo10.ipynb. Заголовки частей «## (a) …» становятся
 «### Демо (a). …», чтобы не ломать нумерацию разделов конспекта. Вторая ячейка demo10
@@ -41,7 +41,7 @@ def demo_parts() -> tuple[nbf.NotebookNode, dict[str, list[nbf.NotebookNode]]]:
     """Возвращает ячейку с импортами и словарь часть -> её ячейки (без шпаргалки)."""
     cells = build_demo10.cells
     assert cells[0].cell_type == "markdown" and cells[0].source.startswith("# Демонстрации")
-    assert cells[1].cell_type == "code" and "def taxi_guess(" in cells[1].source
+    assert cells[1].cell_type == "code" and "def line_variant(" in cells[1].source
     parts: dict[str, list[nbf.NotebookNode]] = {}
     current = None
     for cell in cells[2:]:
@@ -68,12 +68,12 @@ def main() -> None:
     helper_body = setup.source.replace("%matplotlib inline\n\n", "", 1)
     (LECTURE / "l10helpers.py").write_text(
         '"""Вспомогательный код демонстраций лекции 10.\n\n'
-        'Пример лекции (прямая y = a t + b, a >= 0, b >= 0): TAXI_T, TAXI_Y, TAXI_A; taxi_f(x), taxi_grad(x);\n'
-        '        taxi_guess(A) -> (x, mu) при ограничениях из A как равенствах.\n'
-        'Одна стенка (§3.1–3.2): wall_newton(c, x, mu, tau, inside, path, rejected) -> (x, mu, итераций).\n'
-        'Два ограничения (§3.3): fit_newton(z, tau, inside, path) -> (z, итераций), z = (a, b, mu1, mu2).\n'
+        'Пример лекции (прямая y = a t + b, a >= 0, b >= 0): LINE_T, LINE_Y, LINE_A; line_f(x), line_grad(x);\n'
+        '        line_variant(A) -> (x, mu) при ограничениях из A как равенствах.\n'
+        'Одна граница (§3): wall_newton(c, x, mu, tau, inside, path, rejected) -> (x, mu, итераций).\n'
+        'Два ограничения (§3): fit_newton(z, tau, inside, path) -> (z, итераций), z = (a, b, mu1, mu2).\n'
         'Ближайшая точка круга (упражнение 10.1): park_solution(a) -> (x*, mu*).\n'
-        'Рисовалки: draw_quadrant(ax), draw_corner(ax, h0, h_max, mu_max).\n\n'
+        'Рисовалка: draw_quadrant(ax).\n\n'
         'Файл генерируется скриптом scripts/build_lecture10.py из scripts/build_demo10.py — не правьте руками.\n"""\n\n'
         + helper_body + "\n",
         encoding="utf-8",
@@ -84,15 +84,15 @@ def main() -> None:
         if i == 1:  # после шапки конспекта — где код
             out.append(nbf.v4.new_markdown_cell(
                 "> **Код в этом ноутбуке.** Текст лекции идёт подряд, без кода. Три демо из [`demo10.ipynb`](demo10.ipynb) "
-                "собраны в конце, в разделе «Демо»: (a) к §2 — четыре догадки и «обрезка», (b) к §3.1–3.2 — одна стенка, "
-                "(c) к §3.3 — два ограничения. Подробности — только в `demo10.ipynb`. "
+                "собраны в конце, в разделе «Демо»: (a) к §2 — четыре варианта активного множества, (b) к §3 — одна граница, "
+                "(c) к §3 — два ограничения. Подробности — только в `demo10.ipynb`. "
                 "Нужны только numpy и matplotlib."
             ))
         out.append(nbf.v4.new_markdown_cell(src))
 
     # все демо — в конце, после вопросов для самопроверки
     out.append(nbf.v4.new_markdown_cell(
-        "## Демо\n\nТри демо к разделам лекции: (a) к §2, (b) к §3.1–3.2, (c) к §3.3. "
+        "## Демо\n\nТри демо к разделам лекции: (a) к §2, (b) и (c) к §3. "
         "Ячейка ниже подключает вспомогательный код из [`l10helpers.py`](l10helpers.py): палитру и методы лекции."
     ))
     out.append(nbf.v4.new_code_cell(
