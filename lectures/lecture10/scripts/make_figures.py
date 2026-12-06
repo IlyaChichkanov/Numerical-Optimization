@@ -10,7 +10,9 @@
   01_wall_sign         §1: знак множителя у стенки — min (x - 2)^2 при x >= 3 (mu = 2) и при x >= 1 (у стенки mu = -2)
   02_clip              §2.1: «обрезка» — прямая 1.18 t выше всех точек, прямая 0.98 t; отклонения и f
   03_four_guesses      §2.2: плоскость (a, b), линии уровня f и четыре догадки; «обрезка» — не ответ
-  04_complementarity   §3: одна стенка, x >= 3 и x >= 1 — уголок mu*h = 0, лишнее решение уравнений, гиперболы mu*h = tau
+  04_complementarity   §3.1–3.2: стенка x >= 3, старт (3.5, 0.1) — путь Ньютона для mu*h = 0 в лишнее решение (2, 0)
+                       и путь для mu*h = 0.1 с делением шага внутри области
+  05_two_walls         §3.3: пример лекции, пары (a, mu1) и (b, mu2) при mu_i h_i = tau, tau = 1, 0.1, 0.01, 0.001
 """
 
 from pathlib import Path
@@ -85,10 +87,14 @@ def taxi_guess(active):
 
 
 # одна стенка (§3): min (x - 2)^2 при h(x) = x - c >= 0
-def wall_newton(c, x, mu, tau=0.0, inside=False, maxit=50):
+def wall_newton(c, x, mu, tau=0.0, inside=False, maxit=50, path=None, rejected=None):
     """Метод Ньютона для двух уравнений 2(x - 2) - mu = 0 и mu (x - c) = tau из точки (x, mu).
-    inside=True — шаг делится пополам, пока не выполнено x - c > 0 и mu > 0. Возвращает (x, mu, итераций)."""
+    inside=True — шаг делится пополам, пока не выполнено x - c > 0 и mu > 0. Возвращает (x, mu, итераций).
+    path — список, куда пишутся все точки (старт, затем после каждого шага);
+    rejected — список (точка, цель полного шага, принятая доля шага) для укороченных шагов."""
     for k in range(maxit):
+        if path is not None:
+            path.append((x, mu))
         F = np.array([2 * (x - 2) - mu, mu * (x - c) - tau])
         if np.linalg.norm(F) < 1e-12:
             return x, mu, k
@@ -97,8 +103,32 @@ def wall_newton(c, x, mu, tau=0.0, inside=False, maxit=50):
         step = 1.0
         while inside and (x + step * dx - c <= 0 or mu + step * dmu <= 0):
             step /= 2                                      # не выходим из x - c > 0, mu > 0
+        if rejected is not None and step < 1:
+            rejected.append(((x, mu), (x + dx, mu + dmu), step))
         x, mu = x + step * dx, mu + step * dmu
     return x, mu, maxit
+
+
+# пример лекции целиком (§3.3): grad f(x) = mu и mu_i h_i = tau, h = (a, b)
+def fit_newton(z, tau=0.0, inside=False, maxit=60, path=None):
+    """Метод Ньютона для четырёх уравнений 30a + 10b - 29.4 = mu1, 10a + 4b - 9.4 = mu2, mu1 a = tau, mu2 b = tau.
+    z = (a, b, mu1, mu2). inside=True — шаг делится пополам, пока все четыре числа > 0. Возвращает (z, итераций)."""
+    G = TAXI_A.T @ TAXI_A                                         # матрица (30, 10; 10, 4)
+    z = np.array(z, float)
+    for k in range(maxit):
+        if path is not None:
+            path.append(z.copy())
+        x, mu = z[:2], z[2:]
+        F = np.concatenate([taxi_grad(x) - mu, mu * x - tau])     # стационарность и mu_i h_i = tau
+        if np.linalg.norm(F) < 1e-12:
+            return z, k
+        J = np.block([[G, -np.eye(2)], [np.diag(mu), np.diag(x)]])  # строка mu_i h_i: производные по h_i и по mu_i
+        d = np.linalg.solve(J, -F)
+        step = 1.0
+        while inside and np.any(z + step * d <= 0):
+            step /= 2                                             # не выходим из a, b, mu1, mu2 > 0
+        z = z + step * d
+    return z, maxit
 
 
 # ближайшая точка круга — упражнение 10.1
@@ -136,27 +166,57 @@ assert np.allclose(guess[(0,)][0], [0, 9.4 / 4]) and np.isclose(10 * 2.35 - 29.4
 print(f"   пример: без ограничений {x_free.round(2)}, ответ {x_taxi.round(2)}, mu = {mu_taxi.round(2)}; "
       f"f: обрезка {taxi_f(x_clip):.3f}, ответ {taxi_f(x_taxi):.3f}")
 
-# ---- одна стенка (§3)
-x_w, mu_w, k_w = wall_newton(3, 3.5, 0.1)
+# ---- одна стенка (§3.1): обычный Ньютон для 2(x - 2) = mu, mu (x - 3) = 0
+plain_path = []
+x_w, mu_w, k_w = wall_newton(3, 3.5, 0.1, path=plain_path)
 assert np.allclose([x_w, mu_w], [2, 0]) and k_w == 5               # из допустимой (3.5, 0.1) — в лишнее решение (2, 0)
-assert np.allclose(wall_newton(3, 4.0, 1.0)[:2], [3, 2])            # из (4, 1) — в ответ (3, 2)
+dx1 = -1.5 / 1.1                                                    # первый шаг руками: dmu = 2 dx + 2.9, 1.1 dx = -1.5
+assert np.allclose(np.subtract(plain_path[1], (3.5, 0.1)), [dx1, 2 * dx1 + 2.9])
+assert np.allclose(plain_path[1], [2.136, 0.273], atol=5e-4) and np.allclose(plain_path[2], [1.974, -0.051], atol=5e-4)
+path_41 = []
+x_41, mu_41, k_41 = wall_newton(3, 4.0, 1.0, path=path_41)
+assert np.allclose([x_41, mu_41], [3, 2]) and k_41 == 7             # из (4, 1) — сначала за стенку, потом в ответ (3, 2)
+assert np.allclose(path_41[1], [2.667, 1.333], atol=5e-4)
 try:
     wall_newton(3, 3.0, 0.0)                                          # вершина уголка: строка (mu, x - 3) = (0, 0)
     raise AssertionError("в вершине матрица должна быть вырождена")
 except np.linalg.LinAlgError:
     pass
-wall_rows = {}
-for c in (3, 1):
-    for tau in (0.5, 0.1, 0.01):
-        x_t, mu_t, k_t = wall_newton(c, c + 1.0, 1.0, tau, inside=True)
-        assert abs(x_t - ((2 + c) + np.sqrt((c - 2) ** 2 + 2 * tau)) / 2) < 1e-9 and x_t > c and mu_t > 0 and k_t <= 8
-        wall_rows[c, tau] = (x_t, mu_t)
-assert np.allclose(wall_rows[3, 0.1], [3.048, 2.095], atol=5e-4) and np.allclose(wall_rows[3, 0.01], [3.005, 2.010], atol=5e-4)
-assert np.allclose(wall_rows[1, 0.1], [2.048, 0.095], atol=5e-4) and np.allclose(wall_rows[1, 0.01], [2.005, 0.010], atol=5e-4)
-x_minus = 2.5 - np.sqrt(0.25 + 0.1 / 2)                                    # второй корень 2(x-2)(x-3) = 0.1 — вне x > 3, mu > 0
-assert np.allclose([x_minus, 2 * (x_minus - 2)], [1.95, -0.10], atol=5e-3)
-print("   одна стенка: Ньютон на mu*h = 0 из (3.5, 0.1) -> (2, 0) за 5;",
-      ", ".join(f"x>={c}, tau={t}: ({v[0]:.3f}, {v[1]:.3f})" for (c, t), v in wall_rows.items()))
+
+# ---- одна стенка (§3.2): mu (x - 3) = tau, шаг внутри области x - 3 > 0, mu > 0
+smooth_path, smooth_rejected = [], []
+x_s, mu_s, k_s = wall_newton(3, 3.5, 0.1, tau=0.1, inside=True, path=smooth_path, rejected=smooth_rejected)
+assert k_s == 7 and np.allclose([x_s, mu_s], [3.048, 2.095], atol=5e-4)
+assert [r[2] for r in smooth_rejected] == [0.25, 0.25]               # укорочены два первых шага, оба до четверти
+assert np.allclose(smooth_rejected[0][1], [2.227, 0.455], atol=5e-4)  # полный первый шаг — за стенку
+assert np.allclose(smooth_path[1:5], [[3.182, 0.189], [3.033, 0.434], [3.098, 2.197], [3.050, 2.100]], atol=5e-4)
+x_s2, mu_s2, k_s2 = wall_newton(3, x_s, mu_s, tau=0.01, inside=True)
+assert k_s2 == 4 and np.allclose([x_s2, mu_s2], [3.005, 2.010], atol=5e-4)
+x_s3, mu_s3, k_s3 = wall_newton(3, x_s2, mu_s2, tau=0.001, inside=True)
+assert k_s3 == 3 and np.allclose([x_s3, mu_s3], [3.0005, 2.0010], atol=5e-5)
+x_root = lambda tau, sign: 2.5 + sign * np.sqrt(0.25 + tau / 2)     # корни 2(x - 2)(x - 3) = tau
+assert np.isclose(x_s, x_root(0.1, 1)) and np.isclose(x_s2, x_root(0.01, 1)) and np.isclose(x_s3, x_root(0.001, 1))
+x_minus = x_root(0.1, -1)                                           # второй корень — вне x > 3, mu > 0
+assert np.allclose([x_minus, 2 * (x_minus - 2)], [1.952, -0.095], atol=5e-4)
+print(f"   одна стенка: mu*h = 0 из (3.5, 0.1) -> (2, 0) за {k_w}; из (4, 1) -> (3, 2) за {k_41}; "
+      f"mu*h = 0.1 -> ({x_s:.3f}, {mu_s:.3f}) за {k_s}, 0.01 -> ({x_s2:.3f}, {mu_s2:.3f}) за {k_s2}")
+
+# ---- много ограничений (§3.3): пример лекции, mu1 a = tau, mu2 b = tau
+z_ok, k_ok = fit_newton([0.5, 0.5, 1, 1])
+assert np.allclose(z_ok, [0.98, 0, 0, 0.4]) and k_ok == 6                 # обычный Ньютон из (0.5, 0.5) — в ответ
+z_bad, k_bad = fit_newton([0.1, 0.5, 1, 1])
+assert np.allclose(z_bad, [0, 2.35, -5.9, 0]) and k_bad == 10             # из (0.1, 0.5) — в догадку «работает только a >= 0»
+FIT_START = np.array([0.1, 0.5, 1.0, 1.0])
+fit_rows, z_t = {}, FIT_START
+for tau in (1, 0.1, 0.01, 0.001):
+    z_t, k_t = fit_newton(z_t, tau, inside=True)
+    assert 3 <= k_t <= 6 and np.all(z_t > 0)                              # 3–6 шагов на каждое tau, точки внутри
+    fit_rows[tau] = z_t
+for tau, v in {1: [0.773, 0.751, 1.294, 1.332], 0.1: [0.924, 0.180, 0.108, 0.556],
+               0.01: [0.972, 0.024, 0.010, 0.419]}.items():             # таблица §3.3: z = (a, b, mu1, mu2)
+    assert np.allclose(fit_rows[tau], v, atol=5e-4)
+assert np.allclose(fit_rows[0.001], [0.979, 0.002, 0.001, 0.402], atol=1e-3)
+print("   пример, mu_i h_i = tau:", "; ".join(f"tau={t}: {v.round(3)}" for t, v in fit_rows.items()))
 
 # ---- ближайшая точка круга (упражнение 10.1)
 assert np.allclose(park_solution((2, 1))[0], [0.894, 0.447], atol=5e-4) and abs(park_solution((2, 1))[1] - 0.618) < 5e-4
@@ -269,28 +329,81 @@ ax.set(xlim=(-0.3, 1.6), ylim=(-1.0, 2.6), xlabel="наклон $a$", ylabel="с
 save("03_four_guesses.png", min_width=600)
 
 # ---------------------------------------------------------------- 04_complementarity
+def path_arrows(ax, pts, color):
+    """Стрелки между соседними точками пути; совпадающие точки в конце пропускаются."""
+    for p_, q_ in zip(pts[:-1], pts[1:]):
+        if np.hypot(q_[0] - p_[0], q_[1] - p_[1]) > 0.04:
+            arrow(ax, p_, q_, color, lw=1.8, ms=13)
+
+
 fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.6), sharey=True)
-xx = np.linspace(0.3, 4.6, 300)
-cases = ((axes[0], 3, "$x\\geq 3$: ограничение работает", (3, 2), (2, 0), "лишнее: $x<3$", (1.9, 0.3, "right")),
-         (axes[1], 1, "$x\\geq 1$: ограничение не работает", (2, 0), (1, -2), "лишнее: $\\mu<0$", (1.15, -2.25, "left")))
-for ax, c, title, answer, wrong, wrong_txt, (tx, ty, ha) in cases:
-    ax.axvline(c, color=GRAY, lw=0.9, ls=":")                                  # mu (x - c) = 0 — обе оси целиком
+xx = np.linspace(1.5, 4.1, 300)
+for ax in axes:
+    ax.axvline(3, color=GRAY, lw=0.9, ls=":")                                  # mu (x - 3) = 0 — обе оси целиком
     ax.axhline(0, color=GRAY, lw=0.9, ls=":")
-    ax.plot([c, c], [0, 3.3], color=AQUA, lw=4)                                  # уголок: x = c, mu >= 0
-    ax.plot([c, 4.6], [0, 0], color=AQUA, lw=4, label="уголок: $\\mu h=0$, $h\\geq 0$, $\\mu\\geq 0$")
+    ax.plot([3, 3], [0, 3.0], color=AQUA, lw=4)                                  # уголок: x = 3, mu >= 0
+    ax.plot([3, 4.1], [0, 0], color=AQUA, lw=4, label="уголок: $h\\geq 0$, $\\mu\\geq 0$, $\\mu h=0$")
     ax.plot(xx, 2 * (xx - 2), color=BLUE, lw=2, label="стационарность $\\mu=2(x-2)$")
-    for tau, ls in ((0.5, "--"), (0.1, "-")):
-        hh = np.linspace(tau / 3.3, 4.6 - c, 300)
-        ax.plot(c + hh, tau / hh, color=ORANGE, lw=1.6, ls=ls, label=f"$\\mu h={tau}$")
-        ax.plot(*wall_rows[c, tau], "o", color=ORANGE, ms=7, zorder=6)
-    ax.plot(*answer, "*", color=INK, ms=15, zorder=7)
-    ax.plot(*wrong, "x", color=RED, ms=11, mew=2.5, zorder=7)
-    ax.text(tx, ty, wrong_txt, color=RED, fontsize=11, ha=ha)
-    ax.set(xlim=(0.3, 4.6), ylim=(-2.6, 3.3), xlabel="$x$", title=title)
-axes[0].text(2.85, 2.25, "ответ", fontsize=11, ha="right")
-axes[1].text(2.0, -0.45, "ответ", fontsize=11, ha="center")
+    ax.plot([], [], color=VIOLET, lw=1.8, label="шаги Ньютона")
+    ax.plot(3, 2, "*", color=INK, ms=15, zorder=8)
+    ax.text(2.9, 2.25, "ответ", fontsize=11, ha="right")
+    ax.plot(3.5, 0.1, "o", color=INK, ms=7, zorder=8)
+    ax.text(3.58, 0.2, "старт", fontsize=11)
+    ax.set(xlim=(1.5, 4.1), ylim=(-0.4, 3.0), xlabel="$x$")
 axes[0].set_ylabel("$\\mu$")
-axes[0].legend(loc="lower right", fontsize=9)
+# слева: mu h = 0, обычный Ньютон — первый шаг за стенку, дальше в лишнее решение (2, 0)
+path_arrows(axes[0], plain_path, VIOLET)
+axes[0].plot(2, 0, "x", color=RED, ms=12, mew=2.5, zorder=9)
+axes[0].text(2.08, -0.3, "лишнее: $x<3$", color=RED, fontsize=11, va="center")
+axes[0].set_title("$\\mu h=0$: обычный Ньютон")
+axes[0].legend(loc="upper left", fontsize=9)
+# справа: mu h = 0.1, шаг делится пополам, пока точка не внутри области
+for lo, hi in ((3 + 0.1 / 3.0, 4.1), (1.5, 3 - 0.1 / 0.4)):                   # две ветви гиперболы mu (x - 3) = 0.1
+    hx = np.linspace(lo, hi, 200)
+    axes[1].plot(hx, 0.1 / (hx - 3), color=ORANGE, lw=1.6, label="$\\mu h=0.1$" if lo > 3 else None)
+start_, target_, _ = smooth_rejected[0]
+axes[1].add_patch(FancyArrowPatch(start_, target_, arrowstyle="-|>", mutation_scale=13, color=GRAY,
+                                  lw=1.5, ls="--", zorder=5))                 # отвергнутый полный шаг
+axes[1].text(target_[0], target_[1] + 0.13, "полный шаг\nотвергнут", color=GRAY, fontsize=10, ha="center", va="bottom")
+path_arrows(axes[1], smooth_path, VIOLET)
+axes[1].plot(x_s, mu_s, "o", color=ORANGE, ms=6, zorder=9)
+axes[1].plot(x_minus, 2 * (x_minus - 2), "x", color=RED, ms=12, mew=2.5, zorder=9)
+axes[1].text(2.27, -0.32, "второе решение", color=RED, fontsize=10, ha="center", va="center")
+axes[1].set_title("$\\mu h=0.1$: шаги внутри области")
+axes[1].legend(loc="upper left", fontsize=9)
 save("04_complementarity.png", min_width=800)
+
+# ---------------------------------------------------------------- 05_two_walls
+fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.2))
+TAUS = (1, 0.1, 0.01, 0.001)
+panels = ((axes[0], 0, "$a\\geq 0$: $\\mu_1\\to 0$, не работает", "$a$", "$\\mu_1$", (0.98, 0)),
+          (axes[1], 1, "$b\\geq 0$: $b\\to 0$, работает", "$b$", "$\\mu_2$", (0, 0.4)))
+for ax, i, title, xl, yl, limit in panels:
+    ax.plot([0, 0], [0, 1.5], color=AQUA, lw=4)                                  # уголок: h = 0, mu >= 0
+    ax.plot([0, 1.15], [0, 0], color=AQUA, lw=4, label="уголок")                 # и mu = 0, h >= 0
+    for tau, ls in ((1, "--"), (0.1, "-"), (0.01, ":")):
+        hh = np.linspace(tau / 1.5, 1.15, 300)
+        ax.plot(hh, tau / hh, color=ORANGE, lw=1.4, ls=ls, label=f"$\\mu h={tau}$")
+    pts = np.array([FIT_START[[i, i + 2]]] + [fit_rows[t][[i, i + 2]] for t in TAUS])   # пары (h_i, mu_i)
+    ax.add_patch(FancyArrowPatch(tuple(pts[0]), tuple(pts[1]), arrowstyle="-|>", mutation_scale=12, color=GRAY,
+                                 lw=1.2, ls="--", zorder=5))                     # от старта к точке при tau = 1
+    for p_, q_ in zip(pts[1:-1], pts[2:]):
+        if np.hypot(*(q_ - p_)) > 0.04:
+            arrow(ax, tuple(p_), tuple(q_), INK, lw=1.2, ms=12)                  # tau уменьшается в 10 раз
+    ax.plot(*pts[0], "o", color=GRAY, ms=9, zorder=6)
+    ax.plot(pts[1:, 0], pts[1:, 1], "o", color=ORANGE, ms=7, zorder=6)
+    ax.plot(*limit, "*", color=INK, ms=15, zorder=7)
+    ax.set(xlim=(-0.05, 1.15), ylim=(-0.05, 1.5), xlabel=xl, ylabel=yl, title=title)
+axes[0].text(0.15, 0.86, "старт", fontsize=11)
+axes[0].text(0.79, 1.36, "$\\tau=1$", fontsize=10)
+axes[0].text(0.88, 0.2, "$\\tau=0.1$", fontsize=10, ha="right")
+axes[0].annotate("ответ", xy=(0.98, 0), xytext=(1.0, 0.33), fontsize=11,
+                 arrowprops=dict(arrowstyle="-", color=INK, lw=0.8))
+axes[0].legend(loc="center", bbox_to_anchor=(0.44, 0.47), fontsize=9)
+axes[1].text(0.55, 0.85, "старт", fontsize=11)
+axes[1].text(0.77, 1.37, "$\\tau=1$", fontsize=10)
+axes[1].text(0.2, 0.6, "$\\tau=0.1$", fontsize=10)
+axes[1].text(0.05, 0.3, "ответ", fontsize=11)
+save("05_two_walls.png", min_width=800)
 
 print("готово")
