@@ -301,6 +301,9 @@ x_ip, mu_ip, ip_steps = interior_point_qp(np.eye(2), -Z, TRI_A, TRI_B, [1, 1], [
 assert len(ip_steps) == 10
 assert [s["t"] for s in ip_steps].count(0.5) == 2 and all(s["t"] in (0.5, 1.0) for s in ip_steps)
 assert close(ip_steps[0]["x"], [1, 1.5]) and close(ip_steps[0]["mu"], [1, 0.5, 1.5])
+assert ip_steps[0]["t"] == 0.5                                  # §4.2: первый шаг укорочен вдвое
+assert close((ip_steps[0]["x"] - [1, 1]) / 0.5, [0, 1])          # полный шаг: dx = (0, 1)
+assert close((ip_steps[0]["mu"] - 1) / 0.5, [0, -1, 1])          # dmu = (0, -1, 1): mu2 и h3 дошли бы до нуля
 assert close(x_ip, [0.5, 2.5], atol=1e-5) and close(mu_ip, [0, 0, 1.5], atol=1e-5)
 assert [sum(s["tau"] == t for s in ip_steps) for t in TAUS] == [2, 2, 2, 1, 1, 1, 1]
 
