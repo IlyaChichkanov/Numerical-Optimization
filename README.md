@@ -28,7 +28,8 @@
 | 9 | 19.11 | Алгоритмы для равенств: Ньютон–Лагранж и обобщённый Гаусс–Ньютон | [конспект](lectures/lecture09/lecture09.md) · [конспект-ноутбук с демо](lectures/lecture09/lecture09.ipynb) · [демо-ноутбук](lectures/lecture09/demo09.ipynb) · [семинар](lectures/lecture09/seminar09.ipynb) · [разбор упражнений](lectures/lecture09/exercises09.ipynb) |
 | 10 | 03.12 | Неравенства: условия ККТ, активное множество | [конспект](lectures/lecture10/lecture10.md) · [конспект-ноутбук с демо](lectures/lecture10/lecture10.ipynb) · [демо-ноутбук](lectures/lecture10/demo10.ipynb) · [разбор упражнений](lectures/lecture10/exercises10.ipynb) |
 | 11 | 10.12 | Неравенства в QP и LP: метод активного множества и метод внутренней точки | [конспект](lectures/lecture11/lecture11.md) |
-| 12–16 | — | см. [календарь в программе курса](syllabus.md#3-календарь) | появляются еженедельно |
+| 12 | 17.12 | SQP: нелинейные ограничения, merit-функция и фильтр | [конспект](lectures/lecture12/lecture12.md) · [конспект-ноутбук с демо](lectures/lecture12/lecture12.ipynb) · [демо-ноутбук](lectures/lecture12/demo12.ipynb) · [разбор упражнений](lectures/lecture12/exercises12.ipynb) |
+| 13–16 | — | см. [календарь в программе курса](syllabus.md#3-календарь) | появляются еженедельно |
 
 [Программа курса](syllabus.md): цели, календарь, домашние задания, проект, оценивание, литература.
 
