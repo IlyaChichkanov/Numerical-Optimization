@@ -4,16 +4,19 @@
 
 Один пример на всю лекцию — треугольник x1 >= 0, x2 >= 0, x1 + x2 <= 3. QP: f = 1/2 |x - z|^2, LP: f = c^T x.
 Метод активного множества, обход вершин и метод внутренней точки определены здесь;
-все числа конспекта, семинара и упражнений проверяются ассертами.
+все числа конспекта, семинара и упражнений проверяются ассертами. Задачи семинара и упражнений 11.0–11.1 —
+примеры из конспекта M. Diehl, Lecture Notes on Numerical Optimization (14.1, 14.2, 2.2, 2.3).
 
 Картинки в порядке появления в конспекте:
   01_three_answers    §0: три положения z — ответ внутри, на стороне, в вершине
   02_kkt_cone         §1: одна вершина (0, 3) — минимум при z = (-1, 4) и не минимум при z = (2, 4)
-  03_active_set_path  §2: путь метода активного множества при z = (2, 4): (0, 0) -> (0, 3) -> (0.5, 2.5)
+  03_active_set_1..5  §2: четыре итерации метода активного множества при z = (2, 4) и проверка в ответе, по кадру
   04_lp_path          §3: LP min -2 x1 - 4 x2: обход вершин (0, 0) -> (0, 3)
-  05_central_path     §4: центральный путь mu_i h_i = tau при z = (2, 4)
+  04_klee_minty       §3: сплющенный квадрат Клее–Минти — правило «самый отрицательный множитель» обходит все вершины
+  05_central_path     §4: барьер при tau = 1, 0.3, 0.1, 0.01 — точка центрального пути идёт к ответу
   06_two_paths        §5: два метода на одном треугольнике
-  07_svm              семинар С3: SVM — прямая, полоса и опорные векторы
+  07_c1_path          семинар С1 (пример Диля 14.1): путь метода активного множества
+  08_svm              для желающих: SVM — прямая, полоса и опорные векторы
 """
 
 from pathlib import Path
@@ -23,7 +26,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import FancyArrowPatch, Polygon
+from matplotlib.colors import to_rgba
+from matplotlib.patches import Circle, FancyArrowPatch, Polygon
 from PIL import Image
 
 IMG = Path(__file__).resolve().parent.parent / "img"
@@ -192,6 +196,21 @@ def triangle_qp(a, x0, W0):
     return active_set_qp(np.eye(2), -np.asarray(a, float), TRI_A, TRI_B, x0, W0)
 
 
+def klee_minty(n):
+    """Куб Клее–Минти: max sum 2^(n-j) x_j при sum_{j<i} 2^(i-j+1) x_j + x_i <= 5^i, x >= 0.
+    Возвращает (c, A, b) в форме min c^T x при A x >= b; первые n строк — x_j >= 0. Вершин 2^n."""
+    A, b = [np.eye(n)[j] for j in range(n)], [0.0] * n
+    for i in range(1, n + 1):
+        row = np.zeros(n)
+        for j in range(1, i):
+            row[j - 1] = 2.0 ** (i - j + 1)
+        row[i - 1] = 1.0
+        A.append(-row)                                             # -row^T x >= -5^i
+        b.append(-(5.0 ** i))
+    c = -np.array([2.0 ** (n - j) for j in range(1, n + 1)])      # max -> min
+    return c, np.array(A), np.array(b)
+
+
 # ---------------------------------------------------------------- числа конспекта
 def close(u, v, atol=1e-12):
     return np.allclose(u, v, atol=atol)
@@ -242,11 +261,31 @@ assert np.isclose(lp[0]["t"], 3) and lp[0]["j"] == 2
 assert close(lp[1]["x"], [0, 3]) and lp[1]["W"] == [0, 2] and close(lp[1]["mu"], [2, 4])
 assert np.isclose(np.array([-2, -4]) @ lp[1]["x"], -12)
 
+# §3: Клее–Минти — правило «самый отрицательный множитель» обходит все 2^n вершин
+for n_km in (2, 3, 4, 5):
+    c_km, A_km, b_km = klee_minty(n_km)
+    walk_km = lp_vertex_walk(c_km, A_km, b_km, np.zeros(n_km), list(range(n_km)))
+    assert len(walk_km) == 2 ** n_km and np.isclose(-c_km @ walk_km[-1]["x"], 5.0 ** n_km)
+c_km, A_km, b_km = klee_minty(2)                                  # max 2 x1 + x2 при x1 <= 5, 4 x1 + x2 <= 25
+KM = lp_vertex_walk(c_km, A_km, b_km, np.zeros(2), [0, 1])
+KM_PATH = np.array([s["x"] for s in KM])
+KM_F = [-c_km @ x for x in KM_PATH]
+assert close(KM_PATH, [[0, 0], [5, 0], [5, 5], [0, 25]]) and close(KM_F, [0, 10, 15, 25])
+assert close(KM[0]["mu"], [-2, -1]) and KM[0]["k"] == 0          # убрать x1 >= 0 (mu = -2), а не x2 >= 0 (mu = -1)
+d_short = np.array([0.0, 1.0])                                  # если убрать x2 >= 0: вдоль x1 = 0
+t_short = min((A_km[i] @ np.zeros(2) - b_km[i]) / -(A_km[i] @ d_short) for i in range(4) if A_km[i] @ d_short < 0)
+assert np.isclose(t_short, 25)                                   # упирается в 4 x1 + x2 <= 25 в точке (0, 25)
+assert close(np.linalg.solve(A_km[[0, 3]].T, c_km), [2, 1])     # в (0, 25): mu = (2, 1) >= 0 — ответ за один шаг
+
 # §4: центральный путь при z = (2, 4)
-TAU_SHOW = [100.0, 10.0, 1.0, 0.1, 0.01]
+TAU_SHOW = [100.0, 10.0, 1.0, 0.3, 0.1, 0.01]
 cp = dict(zip(TAU_SHOW, central_path(Z, TAU_SHOW)))
 assert close(cp[100.0][0], [1.0, 1.0], atol=0.02)               # большое tau — около (1, 1)
 assert close(cp[1.0][0], [0.73, 1.89], atol=0.005)
+assert close(cp[0.3][0], [0.603, 2.239], atol=5e-4)
+TAU_PANELS = [1.0, 0.3, 0.1, 0.01]                               # панели картинки 05
+H3_PANELS = [TRI_A[2] @ cp[t][0] - TRI_B[2] for t in TAU_PANELS]
+assert close(H3_PANELS, [0.379, 0.158, 0.061, 0.007], atol=5e-4)
 assert close(cp[0.1][0], [0.541, 2.398], atol=5e-4)
 assert close(cp[0.01][0], [0.505, 2.489], atol=5e-4)
 x01, mu01 = cp[0.01]
@@ -262,20 +301,33 @@ x_ip, mu_ip, ip_steps = interior_point_qp(np.eye(2), -Z, TRI_A, TRI_B, [1, 1], [
 assert len(ip_steps) == 10
 assert [s["t"] for s in ip_steps].count(0.5) == 2 and all(s["t"] in (0.5, 1.0) for s in ip_steps)
 assert close(ip_steps[0]["x"], [1, 1.5]) and close(ip_steps[0]["mu"], [1, 0.5, 1.5])
+assert ip_steps[0]["t"] == 0.5                                  # §4.2: первый шаг укорочен вдвое
+assert close((ip_steps[0]["x"] - [1, 1]) / 0.5, [0, 1])          # полный шаг: dx = (0, 1)
+assert close((ip_steps[0]["mu"] - 1) / 0.5, [0, -1, 1])          # dmu = (0, -1, 1): mu2 и h3 дошли бы до нуля
 assert close(x_ip, [0.5, 2.5], atol=1e-5) and close(mu_ip, [0, 0, 1.5], atol=1e-5)
 assert [sum(s["tau"] == t for s in ip_steps) for t in TAUS] == [2, 2, 2, 1, 1, 1, 1]
 
-# семинар С1: QP при z = (5, 1) — ответ в вершине (3, 0)
-c1 = triangle_qp([5, 1], [0, 0], [0, 1])
-assert close(c1[0]["mu"], [-5, -1]) and c1[0]["k"] == 0
-assert close(c1[1]["xhat"], [5, 0]) and np.isclose(c1[1]["t"], 0.6) and c1[1]["j"] == 2
-assert close(c1[-1]["x"], [3, 0]) and c1[-1]["W"] == [1, 2] and close(c1[-1]["mu"], [1, 2]) and len(c1) == 3
+# семинар С1 (пример Диля 14.1): min |x|^2 при x1 >= 1, x2 + 1 >= 0, 1 - x2 >= 0; старт (3, 1), W = {3}
+C1_A = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, -1.0]])
+C1_B = np.array([1.0, -1.0, -1.0])
+c1 = active_set_qp(2 * np.eye(2), np.zeros(2), C1_A, C1_B, [3, 1], [2])
+assert len(c1) == 4
+assert close(c1[0]["xhat"], [0, 1]) and np.isclose(c1[0]["t"], 2 / 3) and c1[0]["j"] == 0
+assert close(c1[1]["x"], [1, 1]) and c1[1]["W"] == [0, 2] and close(c1[1]["mu"], [2, -2]) and c1[1]["k"] == 2
+assert c1[2]["W"] == [0] and close(c1[2]["xhat"], [1, 0]) and c1[2]["t"] == 1 and c1[2]["j"] is None
+assert close(c1[3]["x"], [1, 0]) and close(c1[3]["mu"], [2])
+C1_F = [s["x"] @ s["x"] for s in c1]
+assert close(C1_F, [10, 2, 2, 1])
 # семинар С2: LP min -x1 - 3 x2 из вершины (3, 0)
 c2 = lp_vertex_walk(np.array([-1.0, -3.0]), TRI_A, TRI_B, [3, 0], [1, 2])
 assert close(c2[0]["mu"], [-2, 1]) and c2[0]["k"] == 1 and close(c2[0]["d"], [-1, 1]) and np.isclose(c2[0]["t"], 3)
 assert close(c2[1]["x"], [0, 3]) and close(c2[1]["mu"], [2, 3]) and len(c2) == 2
 assert np.isclose(np.array([-1, -3]) @ [3, 0], -3) and np.isclose(np.array([-1, -3]) @ [0, 3], -9)
-# семинар С3: SVM — min 1/2 |w|^2 при h_i = y_i (w^T s_i + w0) - 1 >= 0; неизвестные (w, w0)
+# семинар С3 (а) (пример Диля 14.2): min x при x >= 0, барьер x - tau ln x: x(tau) = tau, mu = tau / x = 1
+for tau in (1.0, 0.1, 0.01):
+    x_n, mu_n, _ = interior_point_qp(np.zeros((1, 1)), np.ones(1), np.eye(1), np.zeros(1), [1.0], [1.0], [tau])
+    assert np.isclose(x_n[0], tau, rtol=1e-2) and np.isclose(mu_n[0], 1, rtol=1e-2)
+# для желающих: SVM — min 1/2 |w|^2 при h_i = y_i (w^T s_i + w0) - 1 >= 0; неизвестные (w, w0)
 SVM_S = np.array([[2.0, 2.0], [0.0, 0.0], [1.0, 4.0], [1.0, -2.0]])   # точки s_1..s_4
 SVM_Y = np.array([1.0, -1.0, 1.0, -1.0])                               # метки y_i
 
@@ -319,23 +371,52 @@ assert np.isclose(2 / np.linalg.norm(W_SVM), np.linalg.norm(SVM_S[0] - SVM_S[1])
 f_svm = 0.5 * W_SVM @ W_SVM
 dual_svm = MU_SVM.sum() - 0.5 * np.linalg.norm((MU_SVM * SVM_Y) @ SVM_S) ** 2   # значение двойственной
 assert np.isclose(f_svm, 0.25) and np.isclose(dual_svm, 0.25)
-# упражнение 11.4: двойственная к LP С2 — max b^T mu при A^T mu = c, mu >= 0
+# упражнение 11.5: двойственная к LP С2 — max b^T mu при A^T mu = c, mu >= 0
 mu_dual = np.array([2.0, 0.0, 3.0])
 assert close(TRI_A.T @ mu_dual, [-1, -3]) and np.isclose(TRI_B @ mu_dual, -9)
 assert close(mu_dual[[0, 2]], c2[1]["mu"])                             # это множители вершины (0, 3) из С2
 
-# упражнение 11.0: вершина (0, 3) при z = (-1, 5)
-mu_ex0 = np.linalg.solve(A13, X03 - [-1, 5])
-assert close(mu_ex0, [3, 2])
-# упражнение 11.1: z = (4, 2) из (0, 0)
+# упражнения 11.0–11.1 (примеры Диля 2.3 и 2.2): f = 2 x2 + 1/2 x^T H x на прямоугольнике
+# -1 <= x1 <= 1, -1 <= x2 <= 10; стороны 1: x1 >= -1, 2: x1 <= 1, 3: x2 >= -1, 4: x2 <= 10
+BOX_A = np.array([[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]])
+BOX_B = np.array([-1.0, -1.0, -1.0, -10.0])
+BOX_Q = np.array([0.0, 2.0])
+
+
+def box_kkt_points(H):
+    """Все точки ККТ на прямоугольнике: x1 свободна или на стороне 1/2, x2 свободна или на стороне 3/4."""
+    pts = []
+    for W in ([], [0], [1], [2], [3], [0, 2], [0, 3], [1, 2], [1, 3]):
+        m = len(W)
+        K = np.block([[H, -BOX_A[W].T], [BOX_A[W], np.zeros((m, m))]])
+        sol = np.linalg.solve(K, np.concatenate([-BOX_Q, BOX_B[W]]))
+        x, mu = sol[:2], sol[2:]
+        if np.all(BOX_A @ x - BOX_B >= -1e-12) and np.all(mu >= -1e-12):
+            pts.append((W, x, mu, 0.5 * x @ H @ x + BOX_Q @ x))
+    return pts
+
+
+H_CONVEX, H_NONCONVEX = np.diag([5.0, 1.0]), np.diag([5.0, -1.0])
+kkt_convex = box_kkt_points(H_CONVEX)                            # 11.0: одна точка ККТ — ответ
+assert len(kkt_convex) == 1 and kkt_convex[0][0] == [2]
+assert close(kkt_convex[0][1], [0, -1]) and close(kkt_convex[0][2], [1]) and np.isclose(kkt_convex[0][3], -1.5)
+assert close(np.linalg.solve(H_CONVEX, -BOX_Q), [0, -2])         # минимум без ограничений вне прямоугольника
+kkt_nonconvex = box_kkt_points(H_NONCONVEX)                      # 11.1: три точки ККТ
+assert [p[0] for p in kkt_nonconvex] == [[], [2], [3]]
+assert close(kkt_nonconvex[0][1], [0, 2]) and np.isclose(kkt_nonconvex[0][3], 2)          # седло
+assert close(kkt_nonconvex[1][1], [0, -1]) and close(kkt_nonconvex[1][2], [3]) and np.isclose(kkt_nonconvex[1][3], -2.5)
+assert close(kkt_nonconvex[2][1], [0, 10]) and close(kkt_nonconvex[2][2], [8]) and np.isclose(kkt_nonconvex[2][3], -30)
+ex_saddle = active_set_qp(H_NONCONVEX, BOX_Q, BOX_A, BOX_B, [0, 0], [])
+assert close(ex_saddle[-1]["x"], [0, 2]) and ex_saddle[-1]["W"] == []   # из (0, 0) метод приходит в седло
+# упражнение 11.2: z = (4, 2) из (0, 0)
 ex1 = triangle_qp([4, 2], [0, 0], [0, 1])
 assert close(ex1[0]["mu"], [-4, -2]) and ex1[0]["k"] == 0 and np.isclose(ex1[1]["t"], 0.75)
 assert close(ex1[2]["x"], [3, 0]) and close(ex1[2]["mu"], [-1, 1]) and close(ex1[-1]["x"], [2.5, 0.5])
 assert close(ex1[-1]["mu"], [1.5])
-# упражнение 11.2: тот же ответ из разных стартов при z = (2, 4)
+# упражнение 11.3: тот же ответ из разных стартов при z = (2, 4)
 for x0, W0 in (([0, 0], [0, 1]), ([3, 0], [1, 2]), ([1, 1], [])):
     assert close(triangle_qp(Z, x0, W0)[-1]["x"], [0.5, 2.5])
-# семинар С3: min 1/2 (x - c)^2 при x >= 0: x - c = mu, mu x = tau  =>  x(tau) = (c + sqrt(c^2 + 4 tau)) / 2
+# семинар С3 (б): min 1/2 (x - c)^2 при x >= 0: x - c = mu, mu x = tau  =>  x(tau) = (c + sqrt(c^2 + 4 tau)) / 2
 for c, (x_lim, mu_lim) in ((-1.0, (0.0, 1.0)), (1.0, (1.0, 0.0))):
     for tau in (1.0, 0.1, 1e-8):
         x_t = (c + np.sqrt(c * c + 4 * tau)) / 2
@@ -442,29 +523,122 @@ ax.text(1.05, 3.25, "$-\\nabla f$", color=BLUE, fontsize=12)
 ax.text(-1.55, 2.2, "вдоль стороны 3\n$f$ уменьшается", color=VIOLET, fontsize=10.5, va="center")
 save("02_kkt_cone.png", min_width=800)
 
-# 03 — путь метода активного множества при z = (2, 4)
-fig, ax = plt.subplots(figsize=(7.4, 7.6))
-draw_triangle(ax)
-circles(ax, Z, [np.linalg.norm(Z - [0.5, 2.5]), np.linalg.norm(Z - [0, 3])], alpha=0.45)
-mark_z(ax)
-ax.plot([0, 0], [3, 4], color=GRAY, lw=1.4, ls=":", zorder=4)
-ax.plot(0, 4, "o", mfc="white", mec=GRAY, mew=1.6, ms=8, zorder=6)
-ax.text(-0.15, 4.0, "$\\hat x=(0,\\ 4)$", color=GRAY, fontsize=11, ha="right", va="center")
-arrow(ax, (0, 0), (0, 3), INK)
-arrow(ax, (0, 3), (0.5, 2.5), INK, ms=13)
-for q in ([0, 0], [0, 3]):
-    ax.plot(*q, "o", color=INK, ms=7, zorder=7)
-ax.plot(0.5, 2.5, "*", color=RED, ms=16, zorder=8)
-ax.text(-0.15, -0.05, "①", fontsize=13, ha="right", va="top")
-ax.text(-0.15, 1.6, "②", fontsize=13, ha="right", va="center")
-ax.text(-0.15, 3.0, "③", fontsize=13, ha="right", va="center")
-ax.text(0.62, 2.62, "④", fontsize=13, color=RED, va="bottom")
-ax.set_title("Метод активного множества при $z=(2,\\ 4)$")
-notes(ax, [("① $\\mathcal{W}=\\{1,2\\}$: $\\mu_2=-4<0$ — убрать 2", INK),
-           ("② идём к $\\hat x=(0,\\ 4)$; сторона 3 при $t=0.75$ — добавить 3", INK),
-           ("③ $\\mathcal{W}=\\{1,3\\}$: $\\mu_1=-1<0$ — убрать 1", INK),
-           ("④ $\\mathcal{W}=\\{3\\}$: $\\mu_3=1.5\\geq0$ — ответ $(0.5,\\ 2.5)$", RED)])
-save("03_active_set_path.png")
+# 03 — четыре итерации метода активного множества при z = (2, 4) и проверка в ответе, по кадру
+GREEN = "#1a9a5a"                                                # «ближе к z» на кадрах
+SIDES = {1: ([0, 0], [0, 3]), 2: ([0, 3], [0, 0]), 3: ([3, 0], [0, 3])}
+
+
+def frame_base(ax, W=(), trail=()):
+    """Треугольник; стороны из W — толстые фиолетовые; z; пройденный путь пунктиром."""
+    ax.add_patch(Polygon(TRI_VERTICES, closed=True, facecolor=AQUA, alpha=0.12, edgecolor="none", zorder=1))
+    ax.plot([0, 3, 0, 0], [0, 0, 3, 0], color=AQUA, lw=2, zorder=2)
+    for side in W:
+        ax.plot(*SIDES[side], color=VIOLET, lw=6, solid_capstyle="round", zorder=4)
+    for text, xy in (("1", (-0.33, 1.35)), ("2", (1.42, -0.45)), ("3", (1.62, 1.55))):
+        ax.text(*xy, text, color=VIOLET if int(text) in W else GRAY, fontsize=15, fontweight="bold")
+    ax.plot(*Z, "X", color=ORANGE, ms=12, zorder=8)
+    ax.text(Z[0] + 0.12, Z[1] + 0.08, "$z$", color=ORANGE, fontsize=15)
+    if len(trail) > 1:
+        ax.plot(*np.array(trail).T, color=GRAY, lw=2, ls=(0, (4, 3)), zorder=3)
+    ax.set(xlim=(-0.9, 3.6), ylim=(-0.75, 4.75), aspect="equal", xticks=[0, 1, 2, 3], yticks=[0, 1, 2, 3, 4])
+
+
+def closer_disc(ax, x, label_xy):
+    """Круг вокруг z через текущую точку: внутри точки ближе к z, там f меньше."""
+    r = np.linalg.norm(np.asarray(x) - Z)
+    ax.add_patch(Circle(Z, r, facecolor=to_rgba(ORANGE, 0.08), edgecolor=ORANGE, lw=1.6, ls="--", zorder=1))
+    ax.text(*label_xy, "ближе к $z$", color=ORANGE, fontsize=12, ha="center")
+
+
+def tangent_line_point(ax, xhat):
+    """Лучшая точка прямой: окружность уровня касается прямой, перпендикуляр из z."""
+    r = np.linalg.norm(np.asarray(xhat) - Z)
+    ax.add_patch(Circle(Z, r, facecolor="none", edgecolor=ORANGE, lw=1.6, ls="--", zorder=1))
+    ax.plot([Z[0], xhat[0]], [Z[1], xhat[1]], color=ORANGE, lw=1.2, ls=":", zorder=3)
+
+
+def dot(ax, x, color=INK):
+    ax.plot(*x, "o", color=color, ms=10, zorder=9, mec="white", mew=1.5)
+
+
+def frame_title(ax, title, W):
+    ax.set_title(title, loc="left", fontweight="bold", fontsize=13.5)
+    w_text = "$\\mathcal{W}=\\{" + ",".join(str(i) for i in W) + "\\}$"
+    ax.text(0.0, 1.0, w_text, transform=ax.transAxes, fontsize=13.5, color=VIOLET, va="top",
+            bbox=dict(facecolor="white", edgecolor="none", alpha=0.85))
+
+
+ARROW_FRAME = dict(lw=3.2, ms=20)
+# кадр 1: вершина (0, 0), W = {1, 2}; убрать 2 — вверх по стороне 1 (mu_2 = -4), убрать 1 — вправо (mu_1 = -2)
+fig, ax = plt.subplots(figsize=(6.0, 6.8))
+frame_base(ax, W=(1, 2))
+closer_disc(ax, [0, 0], (2.0, 2.8))
+arrow(ax, (0, 0), (0, 1.25), GREEN, lw=3.8, ms=22, z=10)
+arrow(ax, (0, 0), (1.25, 0), GREEN, z=10)
+ax.text(0.12, 0.85, f"убрать 2:\nвверх, ближе\n$\\mu_2={path[0]['mu'][1]:g}$", color=GREEN, fontsize=12)
+ax.text(0.75, 0.15, f"убрать 1:\nвправо, ближе\n$\\mu_1={path[0]['mu'][0]:g}$", color=GREEN, fontsize=12)
+dot(ax, [0, 0])
+frame_title(ax, "Итерация 1: вершина $(0,\\ 0)$", [1, 2])
+save("03_active_set_1.png")
+
+# кадр 2: W = {1}; лучшая точка прямой x1 = 0 — (0, 4); сторона 3 останавливает шаг при t = 0.75
+fig, ax = plt.subplots(figsize=(6.0, 6.8))
+frame_base(ax, W=(1,))
+ax.plot([0, 0], [3, 4.6], color=VIOLET, lw=2, ls=(0, (2, 3)), zorder=4)
+ax.text(-0.1, 3.45, "прямая\n$x_1=0$", color=VIOLET, fontsize=12, ha="right")
+tangent_line_point(ax, path[1]["xhat"])
+ax.plot(*path[1]["xhat"], "o", ms=11, mfc="white", mec=BLUE, mew=2.2, zorder=9)
+ax.annotate("лучшая точка\nпрямой $(0,\\ 4)$", path[1]["xhat"], xytext=(12, -38), textcoords="offset points",
+            fontsize=12, color=BLUE)
+ax.plot([0, 3], [3, 0], color=RED, lw=4, zorder=5)
+arrow(ax, (0, 0), (0, 3), BLUE, z=10, **ARROW_FRAME)
+ax.plot([0, 0], [3, 4], color=BLUE, lw=1.6, ls=":", zorder=6)
+dot(ax, [0, 0])
+dot(ax, [0, 3], RED)
+ax.annotate(f"сторона 3\nостанавливает\nшаг, $t={path[1]['t']:g}$", (0, 3), xytext=(-12, -58),
+            textcoords="offset points", fontsize=12, color=RED, ha="right")
+frame_title(ax, "Итерация 2: шаг вдоль стороны 1", [1])
+save("03_active_set_2.png")
+
+# кадр 3: вершина (0, 3), W = {1, 3}; убрать 1 — вдоль стороны 3, ближе (mu_1 = -1); убрать 3 — вниз, дальше (mu_3 = 1)
+fig, ax = plt.subplots(figsize=(6.0, 6.8))
+frame_base(ax, W=(1, 3), trail=[[0, 0], [0, 3]])
+closer_disc(ax, [0, 3], (2.75, 3.35))
+arrow(ax, (0, 3), (0.95, 2.05), GREEN, lw=3.8, ms=22, z=10)
+arrow(ax, (0, 3), (0, 1.75), RED, z=10)
+ax.text(0.78, 2.45, f"убрать 1:\nвдоль стороны 3,\nближе, $\\mu_1={path[2]['mu'][0]:g}$", color=GREEN, fontsize=12)
+ax.text(0.1, 1.15, f"убрать 3:\nвниз, дальше,\n$\\mu_3=+{path[2]['mu'][1]:g}$", color=RED, fontsize=12)
+dot(ax, [0, 3])
+frame_title(ax, "Итерация 3: вершина $(0,\\ 3)$", [1, 3])
+save("03_active_set_3.png")
+
+# кадр 4: W = {3}; лучшая точка прямой x1 + x2 = 3 — (0.5, 2.5), на отрезке; полный шаг
+xhat4 = path[3]["xhat"]
+fig, ax = plt.subplots(figsize=(6.0, 6.8))
+frame_base(ax, W=(3,), trail=[[0, 0], [0, 3]])
+ax.plot([-0.6, 3.5], [3.6, -0.5], color=VIOLET, lw=2, ls=(0, (2, 3)), zorder=4)
+ax.text(-0.55, 3.75, "прямая $x_1+x_2=3$", color=VIOLET, fontsize=12)
+tangent_line_point(ax, xhat4)
+u, v = np.array([1, 1]) / np.sqrt(2), np.array([1, -1]) / np.sqrt(2)          # прямой угол у основания
+ax.plot(*np.array([xhat4 + 0.16 * u, xhat4 + 0.16 * (u + v), xhat4 + 0.16 * v]).T, color=ORANGE, lw=1.2)
+arrow(ax, (0, 3), xhat4, BLUE, z=10, **ARROW_FRAME)
+dot(ax, [0, 3])
+dot(ax, xhat4)
+ax.annotate("лучшая точка прямой\n$(0.5,\\ 2.5)$ — на отрезке", xhat4, xytext=(0.08, 0.6), fontsize=12,
+            color=BLUE, arrowprops=dict(arrowstyle="-", color=BLUE, lw=1))
+frame_title(ax, "Итерация 4: шаг вдоль стороны 3", [3])
+save("03_active_set_4.png")
+
+# кадр 5: (0.5, 2.5), W = {3}; убрать 3 — внутрь, дальше (mu_3 = 1.5); убирать нечего — ответ
+fig, ax = plt.subplots(figsize=(6.0, 6.8))
+frame_base(ax, W=(3,), trail=[[0, 0], [0, 3], xhat4])
+closer_disc(ax, xhat4, (2.55, 3.1))
+arrow(ax, xhat4, xhat4 + 0.75 * np.array([-1, -1]) / np.sqrt(2), RED, z=10, **ARROW_FRAME)
+ax.text(0.12, 1.0, f"убрать 3:\nвнутрь, дальше,\n$\\mu_3=+{path[4]['mu'][0]:g}$", color=RED, fontsize=12)
+ax.plot(*xhat4, "*", color=RED, ms=24, zorder=10, mec="white", mew=1.2)
+ax.annotate("ответ", xhat4, xytext=(14, 6), textcoords="offset points", fontsize=13, color=RED, fontweight="bold")
+frame_title(ax, "Проверка: ответ $(0.5,\\ 2.5)$", [3])
+save("03_active_set_5.png")
 
 # 04 — LP: обход вершин
 fig, ax = plt.subplots(figsize=(7.4, 7.6))
@@ -489,23 +663,55 @@ notes(ax, [("① $(0,\\ 0)$: $\\mu_1=-2$, $\\mu_2=-4$ — отойти от ст
            ("② $(0,\\ 3)$: $\\mu_1=2$, $\\mu_3=4$ — ответ, $f=-12$", RED)])
 save("04_lp_path.png")
 
-# 05 — центральный путь
+# 04 — Клее–Минти при n = 2: правило «самый отрицательный множитель» — 3 шага, другой выбор — 1 шаг
+fig, ax = plt.subplots(figsize=(6.6, 6.6))
+ax.add_patch(Polygon(KM_PATH[[0, 1, 2, 3]], closed=True, facecolor=AQUA, alpha=0.13, edgecolor=AQUA, lw=2))
+for level in (10, 20, 30):                                       # прямые уровня 2 x1 + x2 = level
+    xs = np.array([-1.0, 7.0])
+    ax.plot(xs, level - 2 * xs, color=GRAY, lw=1, ls="--", alpha=0.6, zorder=1)
+    if level > 10:
+        ax.text(6.05, level - 2 * 6.05 + 0.4, f"$f={level}$", color=GRAY, fontsize=11)
+for k in range(3):
+    ax.add_patch(FancyArrowPatch(tuple(KM_PATH[k]), tuple(KM_PATH[k + 1]), arrowstyle="-|>", mutation_scale=20,
+                                 color=ORANGE, lw=3.2, zorder=6, shrinkA=6, shrinkB=6))
+for k, xy in enumerate([(2.5, -1.6), (5.35, 2.5), (2.9, 15.6)]):
+    ax.text(*xy, f"шаг {k + 1}", color=ORANGE, fontsize=12.5, fontweight="bold")
+ax.add_patch(FancyArrowPatch((0, 0), (0, 25), arrowstyle="-|>", mutation_scale=20, color=GREEN, lw=3.0, zorder=6,
+                             shrinkA=6, shrinkB=6))
+ax.text(-0.25, 12.5, "1 шаг", color=GREEN, fontsize=13, fontweight="bold", ha="right", rotation=90, va="center")
+for x in KM_PATH:
+    ax.plot(*x, "o", color=INK, ms=9, zorder=8, mec="white", mew=1.5)
+for x, fv, (dx, dy, ha) in zip(KM_PATH, KM_F, [(-10, -18, "right"), (8, -18, "left"), (10, 2, "left"), (10, 2, "left")]):
+    ax.annotate(f"$({x[0]:g},\\ {x[1]:g})$, $f={fv:g}$", x, xytext=(dx, dy), textcoords="offset points",
+                fontsize=11.5, ha=ha)
+ax.plot(0, 25, "*", color=RED, ms=22, zorder=9, mec="white", mew=1)
+ax.set(xlim=(-1.3, 7.2), ylim=(-3, 28), xlabel="$x_1$", ylabel="$x_2$")
+ax.set_title("Сплющенный квадрат: 3 шага вместо 1")
+save("04_klee_minty.png")
+
+# 05 — барьер при tau = 1, 0.3, 0.1, 0.01: точка центрального пути идёт к ответу
 taus_curve = np.logspace(2, -5, 300)
 curve = np.array([p[0] for p in central_path(Z, taus_curve)])
-fig, ax = plt.subplots(figsize=(7.4, 7.6))
-draw_triangle(ax)
-circles(ax, Z, [np.linalg.norm(Z - [0.5, 2.5]), 2.8, 3.4], alpha=0.45)
-mark_z(ax)
-ax.plot(curve[:, 0], curve[:, 1], color=BLUE, lw=2.4, zorder=5)
-for tau in (10.0, 1.0, 0.1):
+g1, g2 = np.meshgrid(np.linspace(1e-4, 3, 500), np.linspace(1e-4, 3, 500))
+h_grid = np.stack([g1, g2, 3 - g1 - g2])
+inside = np.all(h_grid > 0, axis=0)
+fig, axes = plt.subplots(2, 2, figsize=(8.6, 9.4))
+for ax, tau, h3 in zip(axes.flat, TAU_PANELS, H3_PANELS):
     x = cp[tau][0]
-    ax.plot(*x, "o", color=BLUE, ms=7, zorder=6)
-    ax.text(x[0] + 0.14, x[1] - 0.05, f"$\\tau={tau:g}$", color=BLUE, fontsize=11, va="center")
-ax.plot(0.5, 2.5, "*", color=RED, ms=16, zorder=8)
-ax.text(0.62, 2.68, "ответ $(0.5,\\ 2.5)$", color=RED, fontsize=11)
-ax.set_title("Центральный путь: $\\mu_ih_i=\\tau$")
-notes(ax, [("при большом $\\tau$ точка далеко от всех сторон", BLUE),
-           ("при $\\tau\\to0$ она подходит к стороне 3 и приходит в ответ", BLUE)])
+    draw_triangle(ax, xlim=(-0.5, 3.3), ylim=(-0.5, 4.5))
+    mark_z(ax)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        f_tau = 0.5 * ((g1 - Z[0]) ** 2 + (g2 - Z[1]) ** 2) - tau * np.log(h_grid).sum(axis=0)
+    f_tau = np.where(inside, f_tau, np.nan)
+    f_min = 0.5 * np.sum((x - Z) ** 2) - tau * np.sum(np.log(TRI_A @ x - TRI_B))
+    ax.contour(g1, g2, f_tau, levels=f_min + np.array([0.05, 0.25, 0.7, 1.4, 2.4, 3.8]), colors=BLUE,
+               linewidths=1.0, alpha=0.55)
+    ax.plot(curve[:, 0], curve[:, 1], color=BLUE, lw=1.3, alpha=0.5, zorder=4)
+    ax.plot(0.5, 2.5, "*", color=RED, ms=15, zorder=9, mec="white", mew=1)
+    ax.plot(*x, "o", color=BLUE, ms=10, zorder=10, mec="white", mew=1.5)
+    ax.set_title(f"$\\tau={tau:g}$: точка $({x[0]:.2f},\\ {x[1]:.2f})$", fontsize=12.5)
+    ax.text(1.05, 3.25, f"запас стороны 3:\n$h_3={h3:.3f}$", fontsize=11.5)
+fig.suptitle("Барьер слабеет — точка идёт к ответу", fontsize=13.5, fontweight="bold")
 save("05_central_path.png")
 
 # 06 — два метода на одном треугольнике
@@ -523,7 +729,34 @@ notes(ax, [("активное множество: по границе, 4 ите�
            (f"внутренняя точка: внутри, {len(ip_steps)} шагов Ньютона", BLUE)])
 save("06_two_paths.png")
 
-# 07 — семинар С3: SVM
+# 07 — семинар С1 (пример Диля 14.1): min |x|^2 при x1 >= 1, -1 <= x2 <= 1, старт (3, 1), W = {3}
+fig, ax = plt.subplots(figsize=(7.4, 5.4))
+ax.add_patch(Polygon([[1, -1], [3.9, -1], [3.9, 1], [1, 1]], closed=True, facecolor=AQUA, alpha=0.13,
+                     edgecolor="none", zorder=1))
+ax.plot([3.9, 1, 1, 3.9], [-1, -1, 1, 1], color=AQUA, lw=2, zorder=2)
+ax.plot([1, 3.9], [1, 1], color=VIOLET, lw=6, solid_capstyle="round", zorder=3)          # W = {3} на старте
+for text, xy in (("1", (0.72, 0.0)), ("2", (2.4, -1.35)), ("3", (2.4, 1.12))):
+    ax.text(*xy, text, color=GRAY, fontsize=14, fontweight="bold")
+circles(ax, np.zeros(2), [1.0, np.sqrt(2), np.sqrt(10)], alpha=0.5)
+ax.plot(0, 0, "x", color=ORANGE, ms=9, mew=2.2, zorder=5)
+ax.plot([1, 0], [1, 1], color=BLUE, lw=1.6, ls=":", zorder=4)
+ax.plot(0, 1, "o", ms=10, mfc="white", mec=BLUE, mew=2, zorder=7)
+ax.annotate("$\\hat x=(0,\\ 1)$", (0, 1), xytext=(-8, 10), textcoords="offset points", ha="right", fontsize=11.5,
+            color=BLUE)
+arrow(ax, (3, 1), (1, 1), BLUE, lw=3, ms=18, z=8)
+arrow(ax, (1, 1), (1, 0), BLUE, lw=3, ms=18, z=8)
+for x, fv, (dx, dy) in zip([c1[0]["x"], c1[1]["x"]], C1_F[:2], [(8, 10), (8, 10)]):
+    ax.plot(*x, "o", color=INK, ms=9, zorder=9, mec="white", mew=1.5)
+    ax.annotate(f"$({x[0]:g},\\ {x[1]:g})$, $f={fv:g}$", x, xytext=(dx, dy), textcoords="offset points", fontsize=11.5)
+ax.plot(1, 0, "*", color=RED, ms=20, zorder=10, mec="white", mew=1)
+ax.annotate("ответ $(1,\\ 0)$, $f=1$, $\\mu_1=2$", (1, 0), xytext=(14, -4), textcoords="offset points",
+            fontsize=11.5, color=RED)
+ax.text(1.12, 0.5, f"убрать 3:\n$\\mu_3={c1[1]['mu'][1]:g}$", fontsize=11.5, color=GREEN)
+ax.set(xlim=(-1.8, 3.9), ylim=(-1.8, 1.9), aspect="equal", xlabel="$x_1$", ylabel="$x_2$")
+ax.set_title("С1: пример Диля 14.1")
+save("07_c1_path.png")
+
+# 08 — для желающих: SVM
 fig, ax = plt.subplots(figsize=(7.6, 8.0))
 xs = np.array([-1.5, 4.5])
 ax.fill_between(xs, -xs, 4 - xs, color=GRAY, alpha=0.12, zorder=1)          # полоса 0 <= x1 + x2 <= 4
@@ -544,5 +777,5 @@ ax.set(xlim=(-1.5, 4.5), ylim=(-2.6, 4.6), aspect="equal", xlabel="$x_1$", ylabe
 ax.set_title("SVM: самая широкая полоса")
 notes(ax, [("красные кружки — опорные векторы: $\\mu_1=\\mu_2=0.25$", RED),
            ("точки 3 и 4: $\\mu_i=0$, запас $h_i=0.5$", INK)], step=0.05)
-save("07_svm.png")
+save("08_svm.png")
 print("готово")

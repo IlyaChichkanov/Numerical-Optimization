@@ -152,6 +152,21 @@ def triangle_qp(a, x0, W0):
     return active_set_qp(np.eye(2), -np.asarray(a, float), TRI_A, TRI_B, x0, W0)
 
 
+def klee_minty(n):
+    """Куб Клее–Минти: max sum 2^(n-j) x_j при sum_{j<i} 2^(i-j+1) x_j + x_i <= 5^i, x >= 0.
+    Возвращает (c, A, b) в форме min c^T x при A x >= b; первые n строк — x_j >= 0. Вершин 2^n."""
+    A, b = [np.eye(n)[j] for j in range(n)], [0.0] * n
+    for i in range(1, n + 1):
+        row = np.zeros(n)
+        for j in range(1, i):
+            row[j - 1] = 2.0 ** (i - j + 1)
+        row[i - 1] = 1.0
+        A.append(-row)                                             # -row^T x >= -5^i
+        b.append(-(5.0 ** i))
+    c = -np.array([2.0 ** (n - j) for j in range(1, n + 1)])      # max -> min
+    return c, np.array(A), np.array(b)
+
+
 Z = np.array([2.0, 4.0])                                        # точка z основного примера
 
 
