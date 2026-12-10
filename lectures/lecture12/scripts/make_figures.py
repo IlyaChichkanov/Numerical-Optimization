@@ -197,6 +197,17 @@ X1 = X0 + P0
 assert close(P0, [0.9, 0]) and close(MU_QP0, 0.1) and close(X1, [0.9, 1.0]) and close(DISK.h(X1), -0.81)
 assert close(DISK.h(X1), DISK.h(X0) + DISK.grad_h(X0) @ P0 - P0 @ P0)       # h(x + p) = h + grad_h^T p - |p|^2
 
+# §2: второй шаг из x1 с B1 = (1 + 2*mu1)I;
+# так текст связывает точку x2 на рисунке с реальной QP.
+B1 = DISK.hess_f(X1) - MU_QP0 * DISK.hess_h(X1)
+P1, MU_QP1 = solve_qp(DISK.grad_f(X1), B1, DISK.grad_h(X1), DISK.h(X1))
+X2 = X1 + P1
+assert close(B1, 1.2 * np.eye(2))
+assert close(P1, [-0.28425414, -0.14917127], atol=1e-7)
+assert close(MU_QP1, 0.18950276, atol=1e-7)
+assert close(X2, [0.61574586, 0.85082873], atol=1e-7)
+
+
 # §2: две матрицы
 run_f = sqp(DISK, X0, curvature="objective")
 run_L = sqp(DISK, X0, curvature="lagrange")
