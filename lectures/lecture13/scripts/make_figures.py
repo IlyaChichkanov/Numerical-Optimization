@@ -141,3 +141,58 @@ def timeline():
         plt.close(fig)
     frames[0].save(out/'06_horizon.gif',save_all=True,append_images=frames[1:],duration=1900,loop=0)
 timeline()
+
+def weights():
+    fig,(a,b)=plt.subplots(1,2,figsize=(9,3.4),layout='constrained')
+    for w,c in zip([.25,1.,4.],['#bd501d','#096d85','#7154a4']):
+        u,v=plan(4,[6.,6.],weight=w)
+        a.plot([0,1,2],[4,*v],'o-',color=c,label=f'w = {w:g}')
+        b.stairs(u,[0,1,2],baseline=None,color=c,lw=2)
+    a.axhline(6,color='0.4',ls='--')
+    a.legend()
+    a.set_ylabel('Скорость, м/с')
+    b.set_ylabel('Ускорение, м/с²')
+    for ax in (a,b):
+        ax.set(xticks=[0,1,2],xlabel='Время, с')
+        ax.grid(alpha=.2)
+    return fig
+
+weights().savefig(out/'07_weights.png',dpi=135)
+
+from matplotlib.patches import Arc
+fig,ax=plt.subplots(figsize=(7,3),layout='constrained')
+ax.set(aspect='equal',xlim=(-.55,5),ylim=(-.58,2.4))
+ax.axis('off')
+def ray(p,t,length,**kwargs):
+    q=p+length*np.array([np.cos(t),np.sin(t)])
+    ax.plot(*np.array([p,q]).T,**kwargs)
+    return q
+p=np.zeros(2)
+t=.38
+q=ray(p,t,3,color='#116a88',lw=3)
+for pos,angle in [(p,t),(q,t+.56)]:
+    ray(pos,t,1.55,color='0.5',ls='--')
+    for sign in (-1,1):
+        ray(pos,angle,.42*sign,color='#233747',lw=9,solid_capstyle='round')
+for pos,start,end,name,offset in [(p,0,t,'θ',(1.13,.14)),(q,t,t+.56,'δ',(.86,.64))]:
+    ax.add_patch(Arc(pos,1.85,1.85,theta1=np.degrees(start),theta2=np.degrees(end),color='#bb471a',lw=2))
+    ax.text(*(pos+offset),name,color='#bb471a',fontsize=15)
+for v,label in [((4.7,0),'X'),((0,2.1),'Y')]:
+    ax.annotate('',v,p,arrowprops=dict(arrowstyle='->',color='0.35'))
+    ax.text(*v,label)
+ax.text(1.34,.78,'L',fontsize=14,color='#116a88')
+ax.text(-.4,-.49,'Задняя ось (X, Y)')
+ax.text(1.18,2,'Переднее колесо')
+fig.savefig(out/'09_bicycle.png',dpi=135)
+
+fig,ax=plt.subplots(figsize=(9,2.45),layout='constrained')
+ax.set(xlim=(0,10),ylim=(0,3))
+ax.axis('off')
+for x,y,s in [(1.2,2,'Желаемая скорость'),(4.5,2,'Регулятор'),(8.4,2,'Автомобиль'),(8.4,.48,'Датчик скорости')]:
+    ax.text(x,y,s,ha='center',va='center',bbox=dict(boxstyle='round,pad=.5',fc='#e8f4f7',ec='#116a88'))
+for start,end in [((2.55,2),(3.68,2)),((5.32,2),(7.43,2)),((8.4,1.67),(8.4,.81)),((7.2,.48),(4.5,1.67))]:
+    ax.annotate('',end,start,arrowprops=dict(arrowstyle='->',lw=1.5,connectionstyle='angle,angleA=180,angleB=90' if start[0]==7.2 else 'arc3'))
+ax.text(6.38,2.22,'Ускорение',ha='center')
+ax.text(5.85,.68,'Измеренная скорость',ha='center')
+fig.savefig(out/'10_feedback.png',dpi=135)
+plt.close('all')
