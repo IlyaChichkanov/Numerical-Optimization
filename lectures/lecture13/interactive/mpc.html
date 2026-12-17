@@ -1,0 +1,56 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MPC · Когда начать торможение?</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui;background:#f2f5f6;color:#163146;margin:0}main{max-width:980px;margin:auto;padding:3vw}h1{font-size:clamp(23px,4vw,36px);letter-spacing:-.03em;margin:8px 0}section{background:white;border:1px solid #d5e0e5;border-radius:16px;padding:20px;margin-top:18px}form,.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}input{width:100%;accent-color:#096959}output{font-weight:bold;float:right}.stats strong{font-size:24px;display:block;color:#115e55;font-variant-numeric:tabular-nums}svg{width:100%;display:block}button{background:#e2eeed;border:0;border-radius:9px;padding:10px 15px;font:inherit;color:#174e49;cursor:pointer}small{color:#466476}label{font-weight:500}.key{display:flex;flex-wrap:wrap;gap:14px;font-size:14px}.key b{color:#056555}.key span{color:#a3481c}p{margin:8px 0}@media(max-width:630px){form{grid-template-columns:1fr;gap:8px}.stats{gap:7px;font-size:12px}.stats strong{font-size:17px}section{padding:12px}}
+</style>
+<main><small>Вычислительная оптимизация · Лекция 13</small>
+<h1>Когда начать торможение?</h1>
+<p>Автомобиль едет со скоростью 6 м/с. С момента 4 с желаемая скорость равна 2 м/с. Меняйте параметры и следите за командой, которую регулятор выбирает в момент 2 с.</p>
+<section><form id="params">
+<label>Горизонт, с <output></output><input id="n" type="range" min="1" max="6" value="2"></label>
+<label>Вес ускорения <output></output><input id="w" type="range" min="0.1" max="5" step="0.1" value="1"></label>
+<label>Предел |u|, м/с² <output></output><input id="a" type="range" min="0.5" max="4" step="0.5" value="2"></label>
+</form><button id="reset">Вернуть исходные значения</button></section>
+<section>
+<div class="stats" aria-live="polite"><div>Начало торможения<strong id="start"></strong></div><div>Команда в 2 с<strong id="command"></strong></div><div>Скорость в 4 с<strong id="speed"></strong></div></div>
+<svg viewBox="0 0 760 340" role="img" aria-label="Скорость по секундам и желаемая скорость"></svg>
+<div class="key"><b>● Скорость автомобиля</b><span>┄ Желаемая скорость</span> <small>Голубая зона — горизонт из момента 2 с</small></div>
+<p id="explain"></p></section>
+<p>На каждом шаге минимизируется сумма квадратов ошибок скорости и ускорений с выбранным весом. Граница на ускорение обязательна. Скорость 2 м/с — пожелание, поэтому она может быть превышена.</p>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+function simulate(N,w,a){
+ const y=[6],commands=[];
+ for(let k=0;k<8;k++){
+  const u=Array(N).fill(0);
+  // Точная минимизация по одной координате с проекцией на отрезок.
+  for(let iter=0;iter<1000;iter++){
+   let change=0;
+   for(let i=0;i<N;i++){
+    let g=w*u[i],v=y[k];
+    for(let j=0;j<N;j++){v+=u[j];if(j>=i)g+=v-(k+j+1<4?6:2)}
+    let next=Math.max(-a,Math.min(a,u[i]-g/(N-i+w)));
+    change=Math.max(change,Math.abs(next-u[i]));u[i]=next;
+   }
+   if(change<1e-10)break;
+  }
+  commands.push(u[0]);y.push(y[k]+u[0]);
+ }
+ return {y,commands}
+}
+function draw(){
+ const [n,w,a]=Array.from(document.querySelectorAll('input'),i=>{i.previousElementSibling.value=i.value.replace('.',',');return +i.value});
+ const {y,commands}=simulate(n,w,a),fmt=x=>x.toFixed(2).replace('.',',');
+ el('start').textContent=commands.findIndex(u=>u < -1e-6)+' с';
+ el('command').textContent=fmt(commands[2])+' м/с²';el('speed').textContent=fmt(y[4])+' м/с';
+ el('explain').textContent=n==1?'В момент 2 с горизонт заканчивается в 3 с. Изменение цели ещё не попало в прогноз.':'В момент 2 с регулятор уже видит снижение цели. Чтобы выполнить жёсткий предел, его пришлось бы задать отдельным ограничением.';
+ const X=i=>54+i*83,Y=v=>286-v*37;
+ let s='<rect x="220" y="33" height="253" width="'+83*n+'" fill="#e0eef8"/>';
+ for(let v=0;v<=6;v+=2)s+='<path d="M54 '+Y(v)+'h664" stroke="#d6e1e6"/><text x="24" y="'+(Y(v)+6)+'">'+v+'</text>';
+ s+='<text x="16" y="20">Скорость, м/с</text><text x="616" y="334">Время, с</text><path d="M54 64H386V212H718" stroke="#ae4e21" stroke-dasharray="7 6" fill="none" stroke-width="3"/>';
+ s+='<polyline points="'+y.map((v,i)=>X(i)+','+Y(v)).join(' ')+'" fill="none" stroke="#056555" stroke-width="3"/>';
+ y.forEach((v,i)=>{s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="5" fill="#056555"><title>'+fmt(v)+' м/с</title></circle><text y="308" x="'+(X(i)-5)+'">'+i+'</text>'});
+ document.querySelector('svg').innerHTML=s
+}
+el('params').oninput=draw;el('reset').onclick=()=>{el('params').reset();draw()};draw()
+</script></html>

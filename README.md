@@ -28,7 +28,8 @@
 | 9 | 19.11 | Алгоритмы для равенств: Ньютон–Лагранж и обобщённый Гаусс–Ньютон | [конспект](lectures/lecture09/lecture09.md) · [конспект-ноутбук с демо](lectures/lecture09/lecture09.ipynb) · [демо-ноутбук](lectures/lecture09/demo09.ipynb) · [семинар](lectures/lecture09/seminar09.ipynb) · [разбор упражнений](lectures/lecture09/exercises09.ipynb) |
 | 10 | 03.12 | Неравенства: условия ККТ, активное множество | [конспект](lectures/lecture10/lecture10.md) · [конспект-ноутбук с демо](lectures/lecture10/lecture10.ipynb) · [демо-ноутбук](lectures/lecture10/demo10.ipynb) · [разбор упражнений](lectures/lecture10/exercises10.ipynb) |
 | 11 | 10.12 | Неравенства в QP и LP: метод активного множества и метод внутренней точки | [конспект](lectures/lecture11/lecture11.md) |
-| 12–16 | — | см. [календарь в программе курса](syllabus.md#3-календарь) | появляются еженедельно |
+| 12 | 17.12 | Нелинейные ограничения и SQP | [конспект](lectures/lecture12/lecture12.md) · [демо](lectures/lecture12/demo12.ipynb) · [ДЗ 6](homeworks/hw06.md) |
+| 13 | — | Заключительная лекция. От численной оптимизации к управлению с прогнозом (MPC) | [конспект](lectures/lecture13/lecture13.md) · [конспект с кодом](lectures/lecture13/lecture13.ipynb) · [демо](lectures/lecture13/demo13.ipynb) · [практикум](lectures/lecture13/seminar13.ipynb) · [упражнения](lectures/lecture13/exercises13.md) · [разбор](lectures/lecture13/exercises13.ipynb) |
 
 [Программа курса](syllabus.md): цели, календарь, домашние задания, проект, оценивание, литература.
 
