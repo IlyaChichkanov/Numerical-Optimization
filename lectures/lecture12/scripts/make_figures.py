@@ -8,12 +8,15 @@
 все числа конспекта, семинара и упражнений проверяются ассертами.
 
 Картинки в порядке появления в конспекте:
-  00_problem          §0: круг, точка z и ответ
-  01_sqp_step         §1: первый шаг — круг заменён полуплоскостью под касательной, точка вышла из круга
-  01a_qp_in_step_coordinates  §1: шаг в двух системах координат
-  02_two_matrices     §2: B из вторых производных f против B из функции Лагранжа — пути и ошибка по итерациям
-  03_penalty          §3: штрафная функция вдоль луча на z при весе меньше и больше множителя
-  04_filter           §4: плоскость (нарушение, f) — что принимает фильтр и что принимает штрафная функция
+  00_car              §1: компоненты ускорения
+  00_problem          §1: круг, точка z и ответ
+  01_idea             §2: от круга к линейной модели
+  01_sqp_step         §3: первый шаг — круг заменён полуплоскостью под касательной, точка вышла из круга
+  01a_qp_in_step_coordinates  §3: шаг в двух системах координат
+  02_steps            §5: три последовательных шага
+  02_two_matrices     §5: B из вторых производных f против B из функции Лагранжа — пути и ошибка по итерациям
+  03_penalty          §7: штрафная функция вдоль луча на z при весе меньше и больше множителя
+  04_filter           §7: плоскость (нарушение, f) — что принимает фильтр и что принимает штрафная функция
   05_seminar_tangent  семинар С1: h(x) = 1 - x^2 и его линейная часть в точке 0.5
 """
 
@@ -25,7 +28,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import to_rgba
-from matplotlib.patches import Circle, FancyArrowPatch, Polygon
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Polygon
 from PIL import Image
 
 IMG = Path(__file__).resolve().parent.parent / "img"
@@ -187,18 +190,18 @@ X_STAR = Z / np.linalg.norm(Z)
 MU_STAR = (np.linalg.norm(Z) - 1) / 2
 X0 = np.array([0.0, 1.0])
 
-# §0: ответ и множитель из условий ККТ
+# §1: ответ и множитель из условий ККТ
 assert close(X_STAR, [0.6, 0.8]) and close(MU_STAR, 0.25) and close(DISK.f(X_STAR), 0.125)
 assert close(DISK.grad_f(X_STAR), MU_STAR * DISK.grad_h(X_STAR))
 
-# §1: первый шаг из (0, 1) с B = I
+# §3: первый шаг из (0, 1) с B = I
 assert close(DISK.grad_f(X0), [-0.9, -0.2]) and close(DISK.grad_h(X0), [0, -2]) and close(DISK.h(X0), 0)
 P0, MU_QP0 = solve_qp(DISK.grad_f(X0), np.eye(2), DISK.grad_h(X0), DISK.h(X0))
 X1 = X0 + P0
 assert close(P0, [0.9, 0]) and close(MU_QP0, 0.1) and close(X1, [0.9, 1.0]) and close(DISK.h(X1), -0.81)
 assert close(DISK.h(X1), DISK.h(X0) + DISK.grad_h(X0) @ P0 - P0 @ P0)       # h(x + p) = h + grad_h^T p - |p|^2
 
-# §2: второй шаг из x1 с B1 = (1 + 2*mu1)I;
+# §5: второй шаг из x1 с B1 = (1 + 2*mu1)I;
 # так текст связывает точку x2 на рисунке с реальной QP.
 B1 = DISK.hess_f(X1) - MU_QP0 * DISK.hess_h(X1)
 P1, MU_QP1 = solve_qp(DISK.grad_f(X1), B1, DISK.grad_h(X1), DISK.h(X1))
@@ -209,7 +212,7 @@ assert close(MU_QP1, 0.18950276, atol=1e-7)
 assert close(X2, [0.61574586, 0.85082873], atol=1e-7)
 
 
-# §2: две матрицы
+# §5: две матрицы
 run_f = sqp(DISK, X0, curvature="objective")
 run_L = sqp(DISK, X0, curvature="lagrange")
 err_f = np.linalg.norm(run_f["x"] - X_STAR, axis=1)
@@ -221,7 +224,7 @@ assert np.allclose(err_L[1:6], [0.36, 0.053, 0.0020, 7.7e-6, 7.3e-11], rtol=0.03
 assert all(DISK.h(x) < 0 for x in run_L["x"][1:5])                          # точки подходят к окружности снаружи
 assert close(DISK.hess_f(X_STAR) - MU_STAR * DISK.hess_h(X_STAR), 1.5 * np.eye(2))
 
-# §3: штрафная функция
+# §7: штрафная функция
 PHI = lambda x, rho: DISK.f(x) + rho * violation(DISK, x)                    # noqa: E731
 X_HALF = X0 + 0.5 * P0
 assert close([DISK.f(X0), violation(DISK, X0), PHI(X0, 1)], [0.425, 0, 0.425])
@@ -240,7 +243,7 @@ assert run_p03["status"] == "ok" and all(a == 1 for a in run_p03["alpha"]) and c
 run_p5 = sqp(DISK, X0, rule="penalty", rho=5.0)
 assert run_p5["alpha"][:2] == [0.125, 0.125] and iterations_to(run_p5["x"], X_STAR) == 9
 
-# §4: фильтр
+# §7: фильтр
 PAIR0, PAIR1 = (violation(DISK, X0), DISK.f(X0)), (violation(DISK, X1), DISK.f(X1))
 assert close(PAIR0, (0, 0.425)) and close(PAIR1, (0.81, 0.02))
 run_flt = sqp(DISK, X0, rule="filter")
@@ -328,7 +331,7 @@ def draw_disk(ax, xlim, ylim, levels=(0.02, 0.08, 0.18, 0.32, 0.5, 0.72, 0.98), 
     ax.set(xlim=xlim, ylim=ylim, aspect="equal", xlabel="$x_1$", ylabel="$x_2$")
 
 
-# 00 — §0: задача
+# 00 — §1: задача
 fig, ax = plt.subplots(figsize=(6.2, 5.4))
 draw_disk(ax, (-1.25, 1.9), (-1.2, 1.6), z_label="$z=(0.9,\\ 1.2)$")
 ax.plot([Z[0], X_STAR[0]], [Z[1], X_STAR[1]], color=INK, lw=1.3, ls="--", zorder=5)
@@ -337,7 +340,7 @@ ax.text(-0.55, -0.35, "$h(x)\\geq 0$", color=BLUE, fontsize=12)
 ax.set_title("Ближайшая к $z$ точка круга")
 save("00_problem.png")
 
-# 01 — §1: первый шаг
+# 01 — §3: первый шаг
 fig, ax = plt.subplots(figsize=(6.4, 5.5))
 XL, YL = (-0.45, 1.5), (-0.2, 1.45)
 ax.add_patch(Polygon([(XL[0], YL[0]), (XL[1], YL[0]), (XL[1], 1.0), (XL[0], 1.0)], closed=True,
@@ -384,7 +387,7 @@ with matplotlib.rc_context({"svg.hashsalt":"sqp12"}):
     fig.savefig(IMG / "01a_qp_in_step_coordinates.svg", metadata={"Date":None})
 plt.close(fig)
 
-# 02 — §2: две матрицы
+# 02 — §5: две матрицы
 fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.0, 4.3))
 draw_disk(ax, (-0.12, 1.08), (0.6, 1.3), levels=(0.02, 0.08, 0.18, 0.32))
 ax.plot(run_L["x"][:6, 0], run_L["x"][:6, 1], "o-", color=BLUE, ms=6, lw=1.8, zorder=6)
@@ -399,7 +402,7 @@ bx.legend(loc="upper right", fontsize=9.5)
 bx.set_title("Ошибка по итерациям")
 save("02_two_matrices.png")
 
-# 03 — §3: штрафная функция вдоль луча x = t (0.6, 0.8)
+# 03 — §7: штрафная функция вдоль луча x = t (0.6, 0.8)
 t = np.linspace(0.6, 1.6, 500)
 fig, ax = plt.subplots(figsize=(6.6, 4.4))
 for rho_, col, lab in [(0.1, RED, "$\\rho=0.1<\\mu^*$"), (1.0, BLUE, "$\\rho=1>\\mu^*$")]:
@@ -419,7 +422,7 @@ ax.legend(loc="upper left")
 ax.set_title("Штрафная функция вдоль луча на $z$")
 save("03_penalty.png")
 
-# 04 — §4: фильтр на плоскости (v, f)
+# 04 — §7: фильтр на плоскости (v, f)
 fig, ax = plt.subplots(figsize=(6.6, 4.6))
 ax.add_patch(Polygon([(0, 0.425), (1.0, 0.425), (1.0, 0.52), (0, 0.52)], fc=fill(GRAY, 0.28), ec="none", zorder=1))
 ax.text(0.56, 0.47, "фильтр не примет: старт не хуже по обоим числам", ha="center", va="center", color=INK,
@@ -457,5 +460,78 @@ ax.set(xlim=(-0.3, 1.6), ylim=(-0.9, 1.35), xlabel="$x$")
 ax.legend(loc="lower left")
 ax.set_title("С1: шаг по линейной части")
 save("05_seminar_tangent.png")
-print("готово")
 
+
+
+# Два компонента ускорения при входе в левый поворот.
+fig, ax = plt.subplots(figsize=(8, 3.2))
+ax.set(aspect='equal', xlim=(-4.4, 4.4), ylim=(-1.5, 2.1))
+ax.axis('off')
+ax.axhspan(-1.1, 1.1, color='#edf1f6')
+for y in [-1, 1]:
+    ax.axhline(y, color='white', ls='--', lw=2)
+for x in [-.73, .43]:
+    for y in [-.49, .31]:
+        ax.add_patch(FancyBboxPatch((x,y),.34,.18,boxstyle='round,pad=.02',fc='#203044'))
+ax.add_patch(FancyBboxPatch((-.93,-.4),1.86,.8,boxstyle='round,pad=.04,rounding_size=.2',fc='#adc8e3',ec='#315471'))
+ax.add_patch(Polygon([(-.6,-.29),(.26,-.29),(.47,-.22),(.47,.22),(.26,.29),(-.6,.29)],fc='#384e64'))
+arrow(ax,(0,0),(-2.2,0),ORANGE,3)
+arrow(ax,(0,0),(0,1.8),BLUE,3)
+arrow(ax,(1.13,0),(3.75,0),'#465567')
+ax.text(-2.7,.24,'Торможение',ha='center',color='#b33910')
+ax.text(.22,1.53,'К центру поворота',color='#1657a1')
+ax.text(2.55,.24,'Скорость',ha='center')
+ax.text(0,-1.42,'Вид сверху. Длины стрелок условны.',ha='center',fontsize=10)
+save('00_car.png')
+
+# Граница линейной модели проходит через конец шага для активного ограничения.
+def approximation(ax, k):
+    path = run_L['x']
+    x, y = path[k:k+2]
+    n = x / np.linalg.norm(x)
+    tangent = np.array([-n[1], n[0]])
+    line = y + np.array([-3,3])[:,None]*tangent
+    ax.set(aspect='equal',xlim=(-.28,1.42),ylim=(-.23,1.47),xlabel='x₁',ylabel='x₂')
+    ax.add_patch(Polygon(np.vstack([line,line[::-1]-3*n]),fc=fill(VIOLET,.075)))
+    ax.add_patch(Circle((0,0),1,fc=fill(BLUE),ec=BLUE,lw=2))
+    ax.plot(*line.T,'--',color=VIOLET)
+    ax.plot(*path[:k+1].T,'o-',color='#526271',ms=5)
+    ax.plot(*Z,'x',color=INK,ms=8)
+    ax.text(Z[0]+.055,Z[1],'z')
+    ax.plot(*X_STAR,'*',color=YELLOW,ms=13)
+    arrow(ax,x,y,ORANGE)
+    ax.plot(*y,'o',color=ORANGE,zorder=7)
+    ax.set_title(f'Шаг {k+1}     •     нарушение после шага {violation(DISK,y):.4f}')
+
+frames=[]
+for k in range(3):
+    fig,ax=plt.subplots(figsize=(6.3,5))
+    approximation(ax,k)
+    fig.subplots_adjust(bottom=.22)
+    fig.text(.5,.08,'Синий круг — исходное ограничение. Пунктир — линейная модель.',ha='center',fontsize=10)
+    fig.text(.5,.03,'Оранжевая стрелка — полный шаг. Звезда — решение.',ha='center',fontsize=10)
+    fig.canvas.draw()
+    frames.append(Image.fromarray(np.asarray(fig.canvas.buffer_rgba()).copy()).convert('RGB'))
+    plt.close(fig)
+frames[0].save(IMG/'02_steps.gif',save_all=True,append_images=frames[1:],duration=2400,loop=0)
+
+fig,axes=plt.subplots(1,3,figsize=(9,3.35))
+for i,ax in enumerate(axes):
+    ax.set(aspect='equal',xlim=(-.33,1.42),ylim=(-.28,1.47))
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.spines[['left','bottom']].set_visible(False)
+    ax.add_patch(Circle((0,0),1,fc=fill(BLUE),ec=BLUE))
+    ax.plot(*X0,'o',color=BLUE,zorder=5)
+    ax.text(-.18,1.12,'Старт',fontsize=10)
+    ax.plot(*Z,'x',color=INK,ms=8)
+    ax.text(1.,1.19,'z')
+    if i:
+        ax.axhspan(-.28,1,color=fill(VIOLET,.08))
+        ax.axhline(1,ls='--',color=VIOLET)
+    if i==2:
+        arrow(ax,X0,X1,ORANGE)
+        ax.plot(*X1,'o',color=ORANGE,zorder=6)
+    ax.set_title(['1. Исходная область','2. Граница модели','3. Пробная точка'][i])
+save('01_idea.png')
+print("готово")
