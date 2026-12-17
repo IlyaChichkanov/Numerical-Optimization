@@ -7,14 +7,14 @@
 Метод SQP с двумя матрицами B и двумя правилами выбора шага определён здесь;
 все числа конспекта, семинара и упражнений проверяются ассертами.
 
-Картинки в порядке появления в конспекте:
+Иллюстрации и соответствующие разделы:
   00_car              §1: компоненты ускорения
-  00_problem          §1: круг, точка z и ответ
+  00_problem          §5: круг, точка z и ответ
   01_idea             §2: от круга к линейной модели
-  01_sqp_step         §3: первый шаг — круг заменён полуплоскостью под касательной, точка вышла из круга
-  01a_qp_in_step_coordinates  §3: шаг в двух системах координат
-  02_steps            §5: три последовательных шага
-  02_two_matrices     §5: B из вторых производных f против B из функции Лагранжа — пути и ошибка по итерациям
+  01_sqp_step         §5: первый шаг — круг заменён полуплоскостью под касательной, точка вышла из круга
+  01a_qp_in_step_coordinates  §5: шаг в двух системах координат
+  02_steps            §6: три последовательных шага
+  02_two_matrices     §6: B из вторых производных f против B из функции Лагранжа — пути и ошибка по итерациям
   03_penalty          §7: штрафная функция вдоль луча на z при весе меньше и больше множителя
   04_filter           §7: плоскость (нарушение, f) — что принимает фильтр и что принимает штрафная функция
   05_seminar_tangent  семинар С1: h(x) = 1 - x^2 и его линейная часть в точке 0.5
@@ -190,18 +190,18 @@ X_STAR = Z / np.linalg.norm(Z)
 MU_STAR = (np.linalg.norm(Z) - 1) / 2
 X0 = np.array([0.0, 1.0])
 
-# §1: ответ и множитель из условий ККТ
+# §5: ответ и множитель из условий ККТ
 assert close(X_STAR, [0.6, 0.8]) and close(MU_STAR, 0.25) and close(DISK.f(X_STAR), 0.125)
 assert close(DISK.grad_f(X_STAR), MU_STAR * DISK.grad_h(X_STAR))
 
-# §3: первый шаг из (0, 1) с B = I
+# §5: первый шаг из (0, 1) с B = I
 assert close(DISK.grad_f(X0), [-0.9, -0.2]) and close(DISK.grad_h(X0), [0, -2]) and close(DISK.h(X0), 0)
 P0, MU_QP0 = solve_qp(DISK.grad_f(X0), np.eye(2), DISK.grad_h(X0), DISK.h(X0))
 X1 = X0 + P0
 assert close(P0, [0.9, 0]) and close(MU_QP0, 0.1) and close(X1, [0.9, 1.0]) and close(DISK.h(X1), -0.81)
 assert close(DISK.h(X1), DISK.h(X0) + DISK.grad_h(X0) @ P0 - P0 @ P0)       # h(x + p) = h + grad_h^T p - |p|^2
 
-# §5: второй шаг из x1 с B1 = (1 + 2*mu1)I;
+# §6: второй шаг из x1 с B1 = (1 + 2*mu1)I;
 # так текст связывает точку x2 на рисунке с реальной QP.
 B1 = DISK.hess_f(X1) - MU_QP0 * DISK.hess_h(X1)
 P1, MU_QP1 = solve_qp(DISK.grad_f(X1), B1, DISK.grad_h(X1), DISK.h(X1))
@@ -212,7 +212,7 @@ assert close(MU_QP1, 0.18950276, atol=1e-7)
 assert close(X2, [0.61574586, 0.85082873], atol=1e-7)
 
 
-# §5: две матрицы
+# §6: две матрицы
 run_f = sqp(DISK, X0, curvature="objective")
 run_L = sqp(DISK, X0, curvature="lagrange")
 err_f = np.linalg.norm(run_f["x"] - X_STAR, axis=1)
@@ -331,7 +331,7 @@ def draw_disk(ax, xlim, ylim, levels=(0.02, 0.08, 0.18, 0.32, 0.5, 0.72, 0.98), 
     ax.set(xlim=xlim, ylim=ylim, aspect="equal", xlabel="$x_1$", ylabel="$x_2$")
 
 
-# 00 — §1: задача
+# 00 — §5: задача
 fig, ax = plt.subplots(figsize=(6.2, 5.4))
 draw_disk(ax, (-1.25, 1.9), (-1.2, 1.6), z_label="$z=(0.9,\\ 1.2)$")
 ax.plot([Z[0], X_STAR[0]], [Z[1], X_STAR[1]], color=INK, lw=1.3, ls="--", zorder=5)
@@ -340,7 +340,7 @@ ax.text(-0.55, -0.35, "$h(x)\\geq 0$", color=BLUE, fontsize=12)
 ax.set_title("Ближайшая к $z$ точка круга")
 save("00_problem.png")
 
-# 01 — §3: первый шаг
+# 01 — §5: первый шаг
 fig, ax = plt.subplots(figsize=(6.4, 5.5))
 XL, YL = (-0.45, 1.5), (-0.2, 1.45)
 ax.add_patch(Polygon([(XL[0], YL[0]), (XL[1], YL[0]), (XL[1], 1.0), (XL[0], 1.0)], closed=True,
@@ -387,7 +387,7 @@ with matplotlib.rc_context({"svg.hashsalt":"sqp12"}):
     fig.savefig(IMG / "01a_qp_in_step_coordinates.svg", metadata={"Date":None})
 plt.close(fig)
 
-# 02 — §5: две матрицы
+# 02 — §6: две матрицы
 fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.0, 4.3))
 draw_disk(ax, (-0.12, 1.08), (0.6, 1.3), levels=(0.02, 0.08, 0.18, 0.32))
 ax.plot(run_L["x"][:6, 0], run_L["x"][:6, 1], "o-", color=BLUE, ms=6, lw=1.8, zorder=6)
