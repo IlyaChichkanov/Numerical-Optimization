@@ -10,6 +10,7 @@
 Картинки в порядке появления в конспекте:
   00_problem          §0: круг, точка z и ответ
   01_sqp_step         §1: первый шаг — круг заменён полуплоскостью под касательной, точка вышла из круга
+  01a_qp_in_step_coordinates  §1: шаг в двух системах координат
   02_two_matrices     §2: B из вторых производных f против B из функции Лагранжа — пути и ошибка по итерациям
   03_penalty          §3: штрафная функция вдоль луча на z при весе меньше и больше множителя
   04_filter           §4: плоскость (нарушение, f) — что принимает фильтр и что принимает штрафная функция
@@ -67,7 +68,7 @@ def fill(color, alpha=0.10):
     return tuple(r)
 
 
-# ---------------------------------------------------------------- методы (те же, что в demo12 / l12helpers.py)
+# ---------------------------------------------------------------- методы
 class Disk:
     """Пример лекции: f = 1/2 |x - z|^2, ограничение h(x) = 1 - x1^2 - x2^2 >= 0."""
 
@@ -170,7 +171,7 @@ def sqp(prob, x0, curvature="lagrange", rule="full", rho=1.0, mu0=0.0, maxit=200
 
 
 def iterations_to(xs, x_star, eps=1e-10):
-    """Номер первой итерации, на которой ошибка |x_k - x*| меньше eps."""
+    """Номер первой итерации, на которой ошибка |x^{(k)} - x*| меньше eps."""
     err = np.linalg.norm(xs - x_star, axis=1)
     return int(np.argmax(err < eps)) if (err < eps).any() else None
 
@@ -346,27 +347,54 @@ ax.axhline(1.0, color=VIOLET, lw=2, ls="--", zorder=3)
 ax.text(-0.42, 1.04, "касательная $x_2=1$", color=VIOLET, fontsize=10.5, va="bottom")
 ax.text(-0.42, 0.06, "линейная часть:\nполуплоскость $x_2\\leq 1$", color=VIOLET, fontsize=10.5)
 ax.plot(*X0, "o", color=BLUE, ms=8, zorder=7)
-ax.annotate("$x_0=(0,\\ 1)$", X0, xytext=(-18, -24), textcoords="offset points", fontsize=11)
+ax.annotate("$x^{(0)}=(0,\\ 1)$", X0, xytext=(-18, -24), textcoords="offset points", fontsize=11)
 arrow(ax, X0, X1, ORANGE, lw=2.6, ms=16)
-ax.text(0.33, 1.04, "шаг $p_0$", color=ORANGE, fontsize=11, va="bottom")
+ax.text(0.33, 1.04, "шаг $p^{(0)}$", color=ORANGE, fontsize=11, va="bottom")
 ax.plot(*X1, "o", color=RED, ms=8, zorder=7)
-ax.annotate("$x_1=(0.9,\\ 1)$\n$h(x_1)=-0.81$", X1, xytext=(10, -34), textcoords="offset points", color=RED,
+ax.annotate("$x^{(1)}=(0.9,\\ 1)$\n$h(x^{(1)})=-0.81$", X1, xytext=(10, -34), textcoords="offset points", color=RED,
             fontsize=11)
 ax.annotate("$x^*$", X_STAR, xytext=(-24, -16), textcoords="offset points", fontsize=12)
 ax.set_title("Первый шаг выходит из круга")
 save("01_sqp_step.png")
+
+# 01a — две системы координат. Одинаковая длина единицы на обеих осях.
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.65), layout="constrained")
+for j, ax in enumerate(axes):
+    ax.set(xlim=(-.28, 1.65), ylim=(-.96+j, .7+j), aspect="equal")
+    ax.axhspan(-1+j, j, color=fill(BLUE))
+    for radius in (.2, .4, .6, .8, 1.):
+        ax.add_patch(Circle((.9, j+.2), radius, fill=False, lw=1.1, color="#b4bbc4"))
+    ax.axhline(j, c=VIOLET, ls="--", lw=1.6)
+    if j:
+        ax.add_patch(Circle((0, 0), 1, fill=False, lw=2, color=BLUE))
+    arrow(ax, (0, j), (.9, j), ORANGE, lw=2.5)
+    ax.plot([.9, .9], [j, j+.2], ":", color=INK)
+    for x, y, color, label, off in [
+        (0, j, INK, ("(0, 0)", "(0, 1)")[j], (-20, 12)),
+        (.9, j+.2, ORANGE, ("(0.9, 0.2)", "z = (0.9, 1.2)")[j], (-26, 12)),
+        (.9, j, RED if j else AQUA, ("(0.9, 0)", "(0.9, 1)")[j], (6, -17))]:
+        ax.plot(x, y, 'o', c=color, zorder=7)
+        ax.annotate(label, (x, y), xytext=off, textcoords="offset points", fontsize=10)
+    ax.text(-.18, j-.68, ("$p_2≤0$", "$x_2≤1$")[j], color=VIOLET,
+            bbox=dict(facecolor="white", edgecolor="none", alpha=.9))
+    var = "px"[j]
+    ax.set(xlabel=f"${var}_1$", ylabel=f"${var}_2$",
+           title=("Шаг в координатах p", "Тот же шаг в координатах x")[j])
+with matplotlib.rc_context({"svg.hashsalt":"sqp12"}):
+    fig.savefig(IMG / "01a_qp_in_step_coordinates.svg", metadata={"Date":None})
+plt.close(fig)
 
 # 02 — §2: две матрицы
 fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.0, 4.3))
 draw_disk(ax, (-0.12, 1.08), (0.6, 1.3), levels=(0.02, 0.08, 0.18, 0.32))
 ax.plot(run_L["x"][:6, 0], run_L["x"][:6, 1], "o-", color=BLUE, ms=6, lw=1.8, zorder=6)
 for k, off in [(0, (-4, 9)), (1, (6, -15)), (2, (9, 2))]:
-    ax.annotate(f"$x_{k}$", run_L["x"][k], xytext=off, textcoords="offset points", fontsize=11.5)
+    ax.annotate(f"$x^{{({k})}}$", run_L["x"][k], xytext=off, textcoords="offset points", fontsize=11.5)
 ax.set_title("Путь при $B_k=\\nabla^2_{xx}L$")
 bx.semilogy(np.arange(32), err_f[:32], "o-", color=ORANGE, ms=4, lw=1.4, label="$B_k=\\nabla^2 f$: 31 итерация")
 bx.semilogy(np.arange(6), err_L[:6], "o-", color=BLUE, ms=5, lw=1.8, label="$B_k=\\nabla^2_{xx}L$: 5 итераций")
 bx.axhline(1e-10, color=GRAY, lw=1, ls=":")
-bx.set(xlabel="итерация $k$", ylabel="ошибка $\\Vert x_k-x^*\\Vert$")
+bx.set(xlabel="итерация $k$", ylabel="ошибка $\\Vert x^{(k)}-x^*\\Vert$")
 bx.legend(loc="upper right", fontsize=9.5)
 bx.set_title("Ошибка по итерациям")
 save("02_two_matrices.png")
@@ -414,15 +442,15 @@ xs_ = np.linspace(-0.3, 1.6, 300)
 fig, ax = plt.subplots(figsize=(6.4, 4.2))
 ax.axhline(0, color=INK, lw=0.8)
 ax.plot(xs_, 1 - xs_ ** 2, color=BLUE, label="$h(x)=1-x^2$")
-ax.plot(xs_, 0.75 - (xs_ - 0.5), color=VIOLET, ls="--", label="линейная часть в $x_0=0.5$")
+ax.plot(xs_, 0.75 - (xs_ - 0.5), color=VIOLET, ls="--", label="линейная часть в $x^{(0)}=0.5$")
 ax.plot([-0.3, 1.0], [0, 0], color=BLUE, lw=6, alpha=0.3, solid_capstyle="butt", label="допустимые точки")
 ax.plot(0.5, 0.75, "o", color=BLUE, ms=8, zorder=5)
 ax.plot(1.25, 0.0, "o", color=VIOLET, ms=7, zorder=5)
 ax.plot(1.25, -0.5625, "o", color=RED, ms=8, zorder=5)
 ax.plot([1.25, 1.25], [0, -0.5625], color=RED, lw=1.2, ls=":")
 ax.plot(1.0, 0.0, "*", color=YELLOW, mec=INK, ms=16, zorder=6)
-ax.annotate("$x_0=0.5$", (0.5, 0.75), xytext=(8, 8), textcoords="offset points", fontsize=11)
-ax.annotate("$x_0+p=1.25$:\n$h=-0.5625$", (1.25, -0.5625), xytext=(-98, -12), textcoords="offset points", color=RED,
+ax.annotate("$x^{(0)}=0.5$", (0.5, 0.75), xytext=(8, 8), textcoords="offset points", fontsize=11)
+ax.annotate("$x^{(0)}+p=1.25$:\n$h=-0.5625$", (1.25, -0.5625), xytext=(-98, -12), textcoords="offset points", color=RED,
             fontsize=11)
 ax.annotate("$x^*=1$", (1.0, 0.0), xytext=(-56, -20), textcoords="offset points", fontsize=11)
 ax.set(xlim=(-0.3, 1.6), ylim=(-0.9, 1.35), xlabel="$x$")
@@ -430,3 +458,4 @@ ax.legend(loc="lower left")
 ax.set_title("С1: шаг по линейной части")
 save("05_seminar_tangent.png")
 print("готово")
+
