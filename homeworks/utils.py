@@ -289,3 +289,68 @@ def replay(runs):
     )
     plt.close(fig)
     return HTML(movie.to_jshtml(default_mode="once"))
+
+
+def overview():
+    """Карта и пример профиля для той же трассы."""
+    fig, (a, b) = plt.subplots(1, 2, figsize=(10, 3), layout="constrained")
+    v = 13 + 6 * np.cos(2 * np.pi * s / L)
+    fig.colorbar(track(a, v, limits=(6, 20)), ax=a, label="Скорость, м/с", shrink=0.8)
+    a.set_title("Круг длиной 726 м")
+    b.plot(np.r_[s, L], np.r_[v, v[0]], color=blue)
+    b.scatter(s[::22], v[::22], color=blue)
+    b.set(
+        xlabel="Путь от старта, м",
+        ylabel="Скорость, м/с",
+        title="Пример профиля скорости",
+    )
+    plt.show()
+
+
+def braking():
+    fig, ax = plt.subplots(figsize=(8, 2.2), layout="constrained")
+    t = np.linspace(0, 1.65)
+    ax.plot(
+        np.r_[-5, 20 + 7 * np.sin(t)],
+        np.r_[0, 7 * (1 - np.cos(t))],
+        color="#dce6ef",
+        lw=20,
+        solid_capstyle="round",
+    )
+    ax.annotate("", (16, 0), (4, 0), arrowprops=dict(arrowstyle="->", color=blue, lw=2))
+    for pos, label in [(0, "1   На прямой"), (20, "2   Вход в поворот")]:
+        ax.scatter(pos, 0, s=90, color=blue, zorder=3)
+        ax.text(pos, 2.1, label, ha="center", weight="bold")
+    ax.annotate("", (20, -2), (0, -2), arrowprops=dict(arrowstyle="<->"))
+    ax.text(10, -2.5, "20 м", ha="center", va="top")
+    ax.set(xlim=(-6, 30), ylim=(-4, 8))
+    ax.set_aspect("equal")
+    ax.axis("off")
+    plt.show()
+
+
+def curvature_plot():
+    fig, ax = plt.subplots(figsize=(9, 2.3), layout="constrained")
+    ax.plot(s, k, color=green)
+    ax.set(xlabel="Путь от старта, м", ylabel="Кривизна, 1/м", ylim=(0, None))
+    plt.show()
+
+
+def grip_limits():
+    fig, ax = plt.subplots(figsize=(7, 3.8), layout="constrained")
+    ax.fill(
+        [-6, 3, 3, -6], [0, 0, 9, 9], color=blue, alpha=0.14, label="Отдельные пределы"
+    )
+    t = np.linspace(0, np.pi, 201)
+    ax.plot(g * np.cos(t), g * np.sin(t), color=green, lw=2, label="Предел сцепления")
+    ax.scatter(-6, 9, color=red, zorder=4)
+    ax.annotate("(−6, 9)", (-6, 9), xytext=(-9.5, 10.3), color=red)
+    ax.set(
+        aspect="equal",
+        xlim=(-10, 10),
+        ylim=(0, 11.4),
+        xlabel="Продольное ускорение, м/с²",
+        ylabel="Модуль бокового, м/с²",
+    )
+    ax.legend(loc="lower center")
+    plt.show()
