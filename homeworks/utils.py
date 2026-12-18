@@ -1,0 +1,291 @@
+"""Гонка под дождём. Геометрия, проверки и визуализация для ДЗ 6."""
+
+import casadi as ca
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.collections import LineCollection
+from scipy.interpolate import CubicSpline
+from matplotlib.animation import FuncAnimation
+from IPython.display import HTML
+
+blue, red, green = "#15549a", "#cf4d29", "#008574"
+N, V, g = 88, 32.0, 9.81
+motor, brake, lateral = 3.0, 6.0, 9.0
+knots = np.array(
+    [
+        [0, 0],
+        [150, 0],
+        [210, 25],
+        [192, 78],
+        [112, 66],
+        [80, 102],
+        [24, 138],
+        [-46, 111],
+        [-75, 38],
+        [0, 0],
+    ]
+)
+u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(knots, axis=0), axis=1))]
+curve = CubicSpline(u, knots, bc_type="periodic")
+grid = np.linspace(0, u[-1], 5001)
+arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(curve(grid), axis=0), axis=1))]
+L = arc[-1]
+ds = L / N
+s = np.arange(N) * ds
+t = np.interp(s, arc, grid)
+xy = curve(t)
+dx, dy = curve(t, 1).T
+ddx, ddy = curve(t, 2).T
+k = np.abs(dx * ddy - dy * ddx) / (dx**2 + dy**2) ** 1.5
+I = np.eye(N)
+D = (np.roll(I, -1, axis=0) - I) / (2 * ds)
+
+
+def lap(x):
+    v = np.sqrt(np.maximum(x, 0))
+    return np.sum(2 * ds / (v + np.roll(v, -1)))
+
+
+def track(ax, values, cmap="viridis", limits=(0, V)):
+    edges = np.stack([xy, np.roll(xy, -1, axis=0)], axis=1)
+    lc = LineCollection(edges, array=values, cmap=cmap, linewidth=6, clim=limits)
+    ax.add_collection(lc)
+    ax.autoscale()
+    ax.set_aspect("equal")
+    ax.axis("off")
+    for j in [0, N // 4, N // 2, 3 * N // 4]:
+        ax.annotate(
+            f"{s[j]:.0f} м",
+            xy[j],
+            xytext=(0, 12 if j else -20),
+            textcoords="offset points",
+            ha="center",
+        )
+    return lc
+
+
+def profile(x, title, other=None):
+    f, (a, b) = plt.subplots(1, 2, figsize=(11, 3.6), layout="constrained")
+    f.colorbar(track(a, np.sqrt(x)), ax=a, label="Скорость, м/с", shrink=0.72)
+    if other is not None:
+        b.plot(s, np.sqrt(other), "--", color=red, label="Локальный предел")
+    b.plot(s, np.sqrt(x), color=blue, label=title)
+    b.set(xlabel="Путь s, м", ylabel="Скорость, м/с")
+    b.legend(fontsize=9)
+    plt.show()
+
+
+def load_track():
+    print(f"Длина круга {L:.1f} м, шаг {ds:.2f} м, точек {N}.")
+    return k.copy(), D.copy()
+
+
+def acceleration_plot(a):
+    plt.figure(figsize=(10, 3))
+    plt.step(s, a, where="post", color=blue)
+    for bound in (motor, -brake):
+        plt.axhline(bound, color=red, ls="--")
+    plt.xlabel("Начало отрезка, м")
+    plt.ylabel("Продольное ускорение, м/с²")
+    plt.show()
+
+
+def check_limits(speed_limit):
+    with np.errstate(divide="raise", invalid="raise"):
+        np.testing.assert_allclose(
+            speed_limit(np.array([0.0, 0.1, 0.5]), 10.0, 5.0),
+            [100, 50, 10],
+            err_msg="Проверьте прямую и повороты при разных пределах скорости.",
+        )
+    upper = speed_limit(k, V, lateral)
+    np.testing.assert_allclose(upper, np.minimum(V**2, lateral / np.maximum(k, 1e-12)))
+    profile(upper, "Предел скорости в каждой точке")
+    a = D @ upper
+    acceleration_plot(a)
+    print(f"Минимальное ускорение {a.min():.2f} м/с² на отметке {s[a.argmin()]:.1f} м.")
+    return upper
+
+
+def check_qp(problem, upper, drive, stop):
+    H, q, A, b = problem
+    for name, value, shape in zip(
+        ("H", "q", "A", "b"), problem, [(N, N), (N,), (4 * N, N), (4 * N,)]
+    ):
+        if np.shape(value) != shape:
+            raise ValueError(
+                f"{name} должна иметь форму {shape}, получено {np.shape(value)}"
+            )
+    for z in (np.zeros(N), np.random.default_rng(42).uniform(1, V**2, N)):
+        np.testing.assert_allclose(H @ z + q, z - V**2, err_msg="Проверьте H и q.")
+        for name, actual, target in zip(
+            ("нижняя граница", "верхняя граница", "разгон", "торможение"),
+            np.split(A @ z - b, 4),
+            (z, upper - z, drive - D @ z, stop + D @ z),
+        ):
+            np.testing.assert_allclose(
+                actual, target, atol=1e-9, err_msg=f"Проверьте блок «{name}» в A и b."
+            )
+
+
+def solve(problem, extra=None):
+    HH, qq, AA, bb = problem
+    x = ca.SX.sym("x", N)
+    f = (0.5 * ca.dot(x, ca.DM(HH) @ x) + ca.dot(ca.DM(qq), x)) / V**2
+    h = ca.DM(AA) @ x - ca.DM(bb)
+    if extra is not None:
+        h = ca.vertcat(h, extra(x))
+    opts = {
+        "ipopt.print_level": 0,
+        "ipopt.sb": "yes",
+        "print_time": False,
+        "ipopt.tol": 1e-10,
+        "ipopt.bound_relax_factor": 0.0,
+    }
+    solver = ca.nlpsol("race", "ipopt", {"x": x, "f": f, "g": h}, opts)
+    result = solver(x0=np.full(N, 10.0), lbg=0, ubg=ca.inf)
+    if not solver.stats()["success"]:
+        raise RuntimeError(solver.stats()["return_status"])
+    return result["x"].full().ravel(), -(V**2) * result["lam_g"].full().ravel()
+
+
+def solve_qp(problem, upper):
+    check_qp(problem, upper, motor, brake)
+    H, q, A, b = problem
+    base, lam = solve(problem)
+    slack = A @ base - b
+    error = max(
+        np.max(abs(H @ base + q - A.T @ lam)),
+        -slack.min(),
+        -lam.min(),
+        np.max(abs(slack * lam)),
+    )
+    if error > 1e-4:
+        raise ValueError(f"Проверьте условия ККТ, максимальная невязка {error:.2e}")
+    print(f"Условия ККТ выполнены с точностью {error:.2e}.")
+    profile(base, "После оптимизации", upper)
+    j = k.argmax()
+    print(f"Круг {lap(base):.3f} с. Поворот с наибольшей кривизной на {s[j]:.1f} м.")
+    print("  s, м    v, м/с    a, м/с²")
+    for i in range(j - 6, j + 2):
+        print(f"{s[i]:6.1f}  {np.sqrt(base[i]):7.2f}  {(D@base)[i]:8.2f}")
+    return base
+
+
+def plot_active(problem, base):
+    _, _, A, b = problem
+    active = (abs(A @ base - b) < 1e-4).reshape(4, N)
+    fig, ax = plt.subplots(figsize=(10, 2.4), layout="constrained")
+    for j, row in enumerate(active):
+        ax.scatter(
+            s[row],
+            np.full(row.sum(), j),
+            color=["grey", blue, green, red][j],
+            marker="s",
+            s=24,
+        )
+    ax.set_yticks(
+        range(4), labels=["Нулевая скорость", "Предел скорости", "Разгон", "Торможение"]
+    )
+    ax.set_xlabel("Путь, м")
+    plt.show()
+
+
+def compare(speed_limit, matrices, base):
+    options = {
+        "Двигатель": (1.2 * motor, brake, lateral),
+        "Тормоза": (motor, 1.2 * brake, lateral),
+        "Шины": (motor, brake, 1.2 * lateral),
+    }
+    for name, (drive, stop, alat) in options.items():
+        upper = speed_limit(k, V, alat)
+        problem = matrices(upper, D, V, drive, stop)
+        check_qp(problem, upper, drive, stop)
+        z, _ = solve(problem)
+        print(f"{name:12} круг {lap(z):.3f} с   выигрыш {lap(base)-lap(z):.3f} с")
+
+
+def margin(z, mu):
+    return (mu * g) ** 2 - (D @ z) ** 2 - (k * z) ** 2
+
+
+def grip(ax, z, mu, title):
+    theta = np.linspace(0, np.pi, 200)
+    ax.plot(mu * g * np.cos(theta), mu * g * np.sin(theta), color="black", lw=1)
+    ax.scatter(D @ z, k * z, c=np.where(margin(z, mu) < -1e-5, red, green), s=16)
+    ax.set(
+        aspect="equal",
+        title=title,
+        xlabel="Продольное, м/с²",
+        ylabel="Боковое, м/с²",
+        xlim=(-10.5, 10.5),
+        ylim=(-0.4, 10.5),
+    )
+
+
+def rain(problem, base, grip_margin):
+    X = ca.SX.sym("X", N)
+    runs = {}
+    for mu in (1.0, 0.6, 0.4):
+        h = grip_margin(X, mu, D, k)
+        if h.shape != (N, 1):
+            raise ValueError("Нужно одно значение запаса на каждый отрезок.")
+        model = ca.Function("grip", [X], [h, ca.jacobian(h, X)])
+        value, jac = model(base)
+        np.testing.assert_allclose(
+            value.full().ravel(),
+            margin(base, mu),
+            atol=1e-8,
+            err_msg="Проверьте формулу запаса сцепления.",
+        )
+        d = np.random.default_rng(42).normal(size=N)
+        fd = (margin(base + 1e-4 * d, mu) - margin(base - 1e-4 * d, mu)) / 2e-4
+        np.testing.assert_allclose(jac.full() @ d, fd, atol=1e-6)
+        z, _ = solve(problem, extra=lambda x: model(x)[0])
+        if z.min() <= 0 or margin(z, mu).min() < -1e-5:
+            raise ValueError("Профиль нарушает ограничения.")
+        runs[mu] = z
+        bad = np.sum(margin(base, mu) < -1e-5)
+        print(f"μ={mu:.1f}   нарушений у QP {bad}   новый круг {lap(z):.3f} с")
+    fig, axs = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
+    grip(axs[0], base, 0.6, "Исходный профиль, μ = 0,6")
+    grip(axs[1], runs[0.6], 0.6, "С учётом сцепления, μ = 0,6")
+    plt.show()
+    plt.figure(figsize=(10, 3))
+    for mu, z in runs.items():
+        plt.plot(s, np.sqrt(z), label=f"μ={mu}")
+    plt.xlabel("Путь, м")
+    plt.ylabel("Скорость, м/с")
+    plt.legend()
+    plt.show()
+    return runs
+
+
+def replay(runs):
+    fig, ax = plt.subplots(figsize=(6, 3.8))
+    track(ax, np.zeros(N), "Greys", (-1, 2))
+    clocks, markers = [], []
+    for mu, color in [(1.0, blue), (0.4, red)]:
+        v = np.sqrt(runs[mu])
+        clocks.append(np.r_[0, np.cumsum(2 * ds / (v + np.roll(v, -1)))])
+        markers.append(
+            ax.plot([], [], "o", color=color, ms=10, mec="white", label=f"μ={mu}")[0]
+        )
+    ax.legend(loc="upper right", fontsize=8)
+
+    def draw(time):
+        for clock, marker, mu in zip(clocks, markers, [1.0, 0.4]):
+            i = min(N - 1, np.searchsorted(clock, time, side="right") - 1)
+            dt = min(time, clock[-1]) - clock[i]
+            v = np.sqrt(runs[mu])
+            distance = v[i] * dt + 0.5 * (v[(i + 1) % N] - v[i]) * dt**2 / (
+                clock[i + 1] - clock[i]
+            )
+            pos = xy[i] + distance / ds * (xy[(i + 1) % N] - xy[i])
+            marker.set_data([pos[0]], [pos[1]])
+        ax.set_title(f"Время гонки {time:.1f} с")
+
+    movie = FuncAnimation(
+        fig, draw, frames=np.linspace(0, clocks[-1][-1], 100), interval=70
+    )
+    plt.close(fig)
+    return HTML(movie.to_jshtml(default_mode="once"))
