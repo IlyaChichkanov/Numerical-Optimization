@@ -98,7 +98,12 @@ def check_limits(speed_limit):
             err_msg="Проверьте прямую и повороты при разных пределах скорости.",
         )
     upper = speed_limit(k, V, lateral)
-    np.testing.assert_allclose(upper, np.minimum(V**2, lateral / np.maximum(k, 1e-12)))
+    if np.shape(upper) != (N,):
+        raise ValueError("Нужен одномерный массив из 88 значений.")
+    np.testing.assert_allclose(
+        speed_limit(np.array([0.01, 0.125, 0.25, 0.0]), 12., 8.),
+        [144., 64., 32., 144.], err_msg="Проверьте оба предела скорости."
+    )
     profile(upper, "Предел скорости в каждой точке")
     a = D @ upper
     acceleration_plot(a)
@@ -106,25 +111,25 @@ def check_limits(speed_limit):
     return upper
 
 
-def check_qp(problem, upper, drive, stop):
-    H, q, A, b = problem
+def check_qp(matrices):
+    """Проверяем действие матриц на небольшой замкнутой трассе."""
+    diff = np.array([[-.25, .25, 0.], [0., -.25, .25], [.25, 0., -.25]])
+    problem = matrices(np.array([36., 20., 25.]), diff, 6., 2., 4.)
     for name, value, shape in zip(
-        ("H", "q", "A", "b"), problem, [(N, N), (N,), (4 * N, N), (4 * N,)]
+        ("H", "q", "A", "b"), problem, [(3, 3), (3,), (12, 3), (12,)]
     ):
         if np.shape(value) != shape:
-            raise ValueError(
-                f"{name} должна иметь форму {shape}, получено {np.shape(value)}"
-            )
-    for z in (np.zeros(N), np.random.default_rng(42).uniform(1, V**2, N)):
-        np.testing.assert_allclose(H @ z + q, z - V**2, err_msg="Проверьте H и q.")
-        for name, actual, target in zip(
-            ("нижняя граница", "верхняя граница", "разгон", "торможение"),
-            np.split(A @ z - b, 4),
-            (z, upper - z, drive - D @ z, stop + D @ z),
-        ):
-            np.testing.assert_allclose(
-                actual, target, atol=1e-9, err_msg=f"Проверьте блок «{name}» в A и b."
-            )
+            raise ValueError(f"Форма {name} на трёх точках должна быть {shape}.")
+    H, q, A, b = problem
+    for z, grad, slack in [
+        ([8, 16, 12], [-28, -20, -24], [8,16,12,28,4,13,0,3,3,6,3,3]),
+        ([28, 4, 20], [-8, -32, -16], [28,4,20,8,16,5,8,-2,0,-2,8,6]),
+        ([4, 4, 4], [-32,-32,-32], [4,4,4,32,16,21,2,2,2,4,4,4]),
+        ([0, 0, 0], [-36,-36,-36], [0,0,0,36,20,25,2,2,2,4,4,4]),
+    ]:
+        np.testing.assert_allclose(H @ np.array(z) + q, grad, err_msg="Проверьте H и q.")
+        np.testing.assert_allclose(A @ np.array(z) - b, slack, atol=1e-9,
+                                   err_msg="Проверьте порядок блоков и знаки в A и b.")
 
 
 def solve(problem, extra=None):
@@ -149,7 +154,6 @@ def solve(problem, extra=None):
 
 
 def solve_qp(problem, upper):
-    check_qp(problem, upper, motor, brake)
     H, q, A, b = problem
     base, lam = solve(problem)
     slack = A @ base - b
@@ -199,19 +203,26 @@ def compare(speed_limit, matrices, base):
     for name, (drive, stop, alat) in options.items():
         upper = speed_limit(k, V, alat)
         problem = matrices(upper, D, V, drive, stop)
-        check_qp(problem, upper, drive, stop)
         z, _ = solve(problem)
         print(f"{name:12} круг {lap(z):.3f} с   выигрыш {lap(base)-lap(z):.3f} с")
 
 
-def margin(z, mu):
-    return (mu * g) ** 2 - (D @ z) ** 2 - (k * z) ** 2
+def check_grip(grip_margin):
+    diff = np.array([[-.25, .25, 0.], [0., -.25, .25], [.25, 0., -.25]])
+    curvature = np.array([.125, 0., .25])
+    x = ca.SX.sym("x", 3)
+    for mu, expected in [(1., [91.2361, 95.2361, 86.2361]),
+                         (.5, [19.059025, 23.059025, 14.059025])]:
+        h = grip_margin(x, mu, diff, curvature)
+        model = ca.Function("sample", [x], [h])
+        np.testing.assert_allclose(model([8.,16.,12.]).full().ravel(), expected,
+                                   err_msg="Проверьте знак запаса и обе компоненты ускорения.")
 
 
-def grip(ax, z, mu, title):
+def grip(ax, z, mu, title, reserve):
     theta = np.linspace(0, np.pi, 200)
     ax.plot(mu * g * np.cos(theta), mu * g * np.sin(theta), color="black", lw=1)
-    ax.scatter(D @ z, k * z, c=np.where(margin(z, mu) < -1e-5, red, green), s=16)
+    ax.scatter(D @ z, k * z, c=np.where(reserve < -1e-5, red, green), s=16)
     ax.set(
         aspect="equal",
         title=title,
@@ -223,6 +234,7 @@ def grip(ax, z, mu, title):
 
 
 def rain(problem, base, grip_margin):
+    check_grip(grip_margin)
     X = ca.SX.sym("X", N)
     runs = {}
     for mu in (1.0, 0.6, 0.4):
@@ -231,24 +243,23 @@ def rain(problem, base, grip_margin):
             raise ValueError("Нужно одно значение запаса на каждый отрезок.")
         model = ca.Function("grip", [X], [h, ca.jacobian(h, X)])
         value, jac = model(base)
-        np.testing.assert_allclose(
-            value.full().ravel(),
-            margin(base, mu),
-            atol=1e-8,
-            err_msg="Проверьте формулу запаса сцепления.",
-        )
+        def margin(z):
+            return model(z)[0].full().ravel()
+
         d = np.random.default_rng(42).normal(size=N)
-        fd = (margin(base + 1e-4 * d, mu) - margin(base - 1e-4 * d, mu)) / 2e-4
+        fd = (margin(base + 1e-4 * d) - margin(base - 1e-4 * d)) / 2e-4
         np.testing.assert_allclose(jac.full() @ d, fd, atol=1e-6)
         z, _ = solve(problem, extra=lambda x: model(x)[0])
-        if z.min() <= 0 or margin(z, mu).min() < -1e-5:
+        if z.min() <= 0 or margin(z).min() < -1e-5:
             raise ValueError("Профиль нарушает ограничения.")
         runs[mu] = z
-        bad = np.sum(margin(base, mu) < -1e-5)
+        bad = np.sum(value.full() < -1e-5)
+        if mu == 0.6:
+            before, after = value.full().ravel(), margin(z)
         print(f"μ={mu:.1f}   нарушений у QP {bad}   новый круг {lap(z):.3f} с")
     fig, axs = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
-    grip(axs[0], base, 0.6, "Исходный профиль, μ = 0,6")
-    grip(axs[1], runs[0.6], 0.6, "С учётом сцепления, μ = 0,6")
+    grip(axs[0], base, 0.6, "Исходный профиль, μ = 0,6", before)
+    grip(axs[1], runs[0.6], 0.6, "С учётом сцепления, μ = 0,6", after)
     plt.show()
     plt.figure(figsize=(10, 3))
     for mu, z in runs.items():
@@ -289,3 +300,68 @@ def replay(runs):
     )
     plt.close(fig)
     return HTML(movie.to_jshtml(default_mode="once"))
+
+
+def overview():
+    """Карта и пример профиля для той же трассы."""
+    fig, (a, b) = plt.subplots(1, 2, figsize=(10, 3), layout="constrained")
+    v = 13 + 6 * np.cos(2 * np.pi * s / L)
+    fig.colorbar(track(a, v, limits=(6, 20)), ax=a, label="Скорость, м/с", shrink=0.8)
+    a.set_title("Круг длиной 726 м")
+    b.plot(np.r_[s, L], np.r_[v, v[0]], color=blue)
+    b.scatter(s[::22], v[::22], color=blue)
+    b.set(
+        xlabel="Путь от старта, м",
+        ylabel="Скорость, м/с",
+        title="Пример профиля скорости",
+    )
+    plt.show()
+
+
+def braking():
+    fig, ax = plt.subplots(figsize=(8, 2.2), layout="constrained")
+    t = np.linspace(0, 1.65)
+    ax.plot(
+        np.r_[-5, 20 + 7 * np.sin(t)],
+        np.r_[0, 7 * (1 - np.cos(t))],
+        color="#dce6ef",
+        lw=20,
+        solid_capstyle="round",
+    )
+    ax.annotate("", (16, 0), (4, 0), arrowprops=dict(arrowstyle="->", color=blue, lw=2))
+    for pos, label in [(0, "1   На прямой"), (20, "2   Вход в поворот")]:
+        ax.scatter(pos, 0, s=90, color=blue, zorder=3)
+        ax.text(pos, 2.1, label, ha="center", weight="bold")
+    ax.annotate("", (20, -2), (0, -2), arrowprops=dict(arrowstyle="<->"))
+    ax.text(10, -2.5, "20 м", ha="center", va="top")
+    ax.set(xlim=(-6, 30), ylim=(-4, 8))
+    ax.set_aspect("equal")
+    ax.axis("off")
+    plt.show()
+
+
+def curvature_plot():
+    fig, ax = plt.subplots(figsize=(9, 2.3), layout="constrained")
+    ax.plot(s, k, color=green)
+    ax.set(xlabel="Путь от старта, м", ylabel="Кривизна, 1/м", ylim=(0, None))
+    plt.show()
+
+
+def grip_limits():
+    fig, ax = plt.subplots(figsize=(7, 3.8), layout="constrained")
+    ax.fill(
+        [-6, 3, 3, -6], [0, 0, 9, 9], color=blue, alpha=0.14, label="Отдельные пределы"
+    )
+    t = np.linspace(0, np.pi, 201)
+    ax.plot(g * np.cos(t), g * np.sin(t), color=green, lw=2, label="Предел сцепления")
+    ax.scatter(-6, 9, color=red, zorder=4)
+    ax.annotate("(−6, 9)", (-6, 9), xytext=(-9.5, 10.3), color=red)
+    ax.set(
+        aspect="equal",
+        xlim=(-10, 10),
+        ylim=(0, 11.4),
+        xlabel="Продольное ускорение, м/с²",
+        ylabel="Модуль бокового, м/с²",
+    )
+    ax.legend(loc="lower center")
+    plt.show()
